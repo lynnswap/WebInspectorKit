@@ -57,7 +57,7 @@ let package = Package(
         ),
         .package(
             url: "https://github.com/lynnswap/SyntaxEditorUI.git",
-            exact: "0.19.7"
+            exact: "0.19.8"
         ),
         .package(
             url: "https://github.com/lynnswap/ABIBridge.git",
