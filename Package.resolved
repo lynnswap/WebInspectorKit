@@ -1,5 +1,5 @@
 {
-  "originHash" : "3b8838f0bf0a39d7603cac3459981bb860ba18440c12128f3761f1566501555d",
+  "originHash" : "3cf203816608ff4201da68904ac88ed9ce039189dabfd95583d9bf322aca1e8d",
   "pins" : [
     {
       "identity" : "abibridge",
@@ -132,8 +132,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/lynnswap/SyntaxEditorUI.git",
       "state" : {
-        "revision" : "228d627041c9a3a8e2f166b451e2d98dfc4c7ab2",
-        "version" : "0.19.7"
+        "revision" : "e1a01f942cbddb686690a5c35073500ab4aa74b1",
+        "version" : "0.19.8"
       }
     },
     {
