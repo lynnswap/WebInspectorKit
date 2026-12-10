@@ -577,22 +577,28 @@ func startupEnablesTrackedDomainsBeforeInitialDocumentSnapshot() async throws {
 }
 
 @MainActor
-@Test(arguments: ["Network", "Console", "Runtime", "DOM"])
+@Test(arguments: ["Network", "Console", "Runtime", "DOM", "Inspector"])
 func unavailableStartupCommandOnlyAffectsItsDomain(domain: String) async throws {
     let runtime = try await WebInspectorProxyTestRuntime.start()
-    let target = try await runtime.proxy.waitForCurrentPage()
-    let method = domain == "DOM" ? "getDocument" : "enable"
+    let (_, context) = try await startContext(runtime: runtime)
+    try #require(context.dom.rootNode != nil)
+    await enqueueDomainDisableReplies(on: runtime.backend)
+    let method: String
+    switch domain {
+    case "DOM": method = "getDocument"
+    case "Inspector": method = "initialized"
+    default: method = "enable"
+    }
     let failure = WebInspectorProxyError.commandFailed(domain: domain, method: method, message: "Method not found")
     await runtime.backend.enqueueFailure(failure, for: domain, method: method)
     await enqueueStartupReplies(on: runtime.backend)
 
-    let container = WebInspectorContainer(proxy: runtime.proxy)
-    let context = container.mainContext
-    try await waitForStartupSubscribers(runtime: runtime, target: target)
+    let commandCount = await runtime.backend.recordedCommands().count
+    context.start()
     try await waitUntil(in: context) { context.state == .attached }
     #expect(context.initializationErrors == [domain: failure])
     #expect((context.dom.rootNode == nil) == (domain == "DOM"))
-    let commands = await runtime.backend.recordedCommands()
+    let commands = await runtime.backend.recordedCommands().dropFirst(commandCount)
     #expect(commands.contains(RecordedCommand(domain: "Page", method: "getResourceTree")))
     #expect(commands.contains(RecordedCommand(domain: "Console", method: "enable")))
 }
@@ -1535,7 +1541,7 @@ func sharedContainerContextsInitializeCommittedTargetWithoutReenablingPage() asy
     }
     #expect(pageEnables.isEmpty, "Page.enable is semantic across a provisional-target commit")
 
-    for method in ["Inspector.enable", "Runtime.enable", "Network.enable", "Console.enable"] {
+    for method in ["Inspector.enable", "Inspector.initialized", "Runtime.enable", "Network.enable", "Console.enable"] {
         let sends = try postSwapMessages.filter {
             try $0.targetIdentifier == newTargetID && transportTargetMessageMethod($0.message) == method
         }

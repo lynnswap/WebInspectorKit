@@ -1354,21 +1354,16 @@ package final class WebInspectorContext {
         on target: WebInspectorTarget,
         generation: Int
     ) async throws {
+        guard domainTrackingTargets[domain] == nil else { return }
         do {
-            if domainTrackingTargets[domain] == nil {
-                try await domainEnablement.acquire(domain, on: target)
-                guard isCurrentPageGeneration(generation) else {
-                    await releaseLateAcquiredDomain(domain, on: target)
-                    return
-                }
-                domainTrackingTargets[domain] = target
-            } else if observed.initializationErrors[domain.rawValue] == nil {
+            let initializationError = try await domainEnablement.acquire(domain, on: target)
+            guard isCurrentPageGeneration(generation) else {
+                await releaseLateAcquiredDomain(domain, on: target)
                 return
             }
-            if domain == .inspector {
-                try await target.inspector.initialized()
-            }
+            domainTrackingTargets[domain] = target
             try checkPageGeneration(generation)
+            if let initializationError { throw initializationError }
             observed.initializationErrors.removeValue(forKey: domain.rawValue)
         } catch let error as WebInspectorProxyError {
             try checkPageGeneration(generation)
@@ -1510,7 +1505,10 @@ package final class WebInspectorContext {
         _ document: DOMDocumentLoadResult,
         reason: DOMTreeSnapshotReason = .initialDocument
     ) {
-        guard let node = document.node else { return }
+        guard let node = document.node else {
+            resetDOM()
+            return
+        }
         observed.initializationErrors.removeValue(forKey: "DOM")
         let bufferedEvents = domDocumentLoad.finishBootstrap(
             loadID: document.loadID,
