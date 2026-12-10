@@ -72,8 +72,8 @@ package final class WebInspectorContext {
         fileprivate var pageBindingID: String?
     }
 
-    private struct LoadedDOMDocument {
-        var node: DOM.Node
+    private struct DOMDocumentLoadResult {
+        var node: DOM.Node?
         var generation: Int
         var loadID: UInt64
         var bootstrapID: UInt64
@@ -1439,7 +1439,7 @@ package final class WebInspectorContext {
     private func loadCurrentDOMDocument(
         on target: WebInspectorTarget,
         loadID: UInt64
-    ) async throws -> LoadedDOMDocument? {
+    ) async throws -> DOMDocumentLoadResult {
         while true {
             guard Task.isCancelled == false,
                   domDocumentLoad.isCurrent(loadID) else {
@@ -1456,7 +1456,7 @@ package final class WebInspectorContext {
                 guard domDocumentLoad.isCurrent(loadID) else { throw CancellationError() }
                 guard isDOMDocumentGeneration(generation) else { continue }
                 try recordInitializationError(error, domain: "DOM")
-                return nil
+                return DOMDocumentLoadResult(node: nil, generation: generation, loadID: loadID, bootstrapID: bootstrapID)
             } catch {
                 domDocumentLoad.abandonBootstrap(loadID: loadID, bootstrapID: bootstrapID)
                 throw error
@@ -1481,7 +1481,7 @@ package final class WebInspectorContext {
                 domDocumentLoad.abandonBootstrap(loadID: loadID, bootstrapID: bootstrapID)
                 continue
             }
-            return LoadedDOMDocument(
+            return DOMDocumentLoadResult(
                 node: reply.value,
                 generation: generation,
                 loadID: loadID,
@@ -1491,11 +1491,10 @@ package final class WebInspectorContext {
     }
 
     private func reloadDOMDocumentIfNeeded(
-        _ document: LoadedDOMDocument?,
+        _ document: DOMDocumentLoadResult,
         on target: WebInspectorTarget,
         loadID: UInt64
-    ) async throws -> LoadedDOMDocument? {
-        guard let document else { return nil }
+    ) async throws -> DOMDocumentLoadResult {
         precondition(document.loadID == loadID, "DOM document load authority changed within one operation.")
         if isDOMDocumentGeneration(document.generation) {
             return document
@@ -1508,16 +1507,16 @@ package final class WebInspectorContext {
     }
 
     private func applyLoadedDOMDocument(
-        _ document: LoadedDOMDocument?,
+        _ document: DOMDocumentLoadResult,
         reason: DOMTreeSnapshotReason = .initialDocument
     ) {
-        guard let document else { return }
+        guard let node = document.node else { return }
         observed.initializationErrors.removeValue(forKey: "DOM")
         let bufferedEvents = domDocumentLoad.finishBootstrap(
             loadID: document.loadID,
             bootstrapID: document.bootstrapID
         )
-        applyDocument(document.node, reason: reason)
+        applyDocument(node, reason: reason)
         for event in bufferedEvents {
             apply(event)
         }
@@ -2083,6 +2082,7 @@ extension WebInspectorContext {
         let refreshedTarget = target.withPageBinding(from: commit.newTarget)
         let retainsProtocolAgent = target.pageBindingID == refreshedTarget.pageBindingID
             && state == .attached
+            && domainTrackingTargets.values.allSatisfy { $0.pageBindingID == refreshedTarget.pageBindingID }
         currentPage = refreshedTarget
 
         currentPageRetargetTask?.cancel()

@@ -496,9 +496,9 @@ func documentUpdatedDuringCurrentPageRetargetUsesTheRetargetDocumentLoad() async
 
 @MainActor
 @Test
-func committedTargetNetworkFailureKeepsTheNewDocumentObservable() async throws {
+func consecutiveCommitsAcquireNewDomainLeasesAndKeepTheDocumentOnNetworkFailure() async throws {
     let runtime = try await WebInspectorProxyTestRuntime.start()
-    let (target, context) = try await startContext(runtime: runtime)
+    let (_, context) = try await startContext(runtime: runtime)
 
     let failure = WebInspectorProxyError.commandFailed(
         domain: "Network", method: "enable", message: "Network is unavailable"
@@ -506,20 +506,15 @@ func committedTargetNetworkFailureKeepsTheNewDocumentObservable() async throws {
     await runtime.backend.enqueueFailure(failure, for: "Network", method: "enable")
     let document = DOM.Node(id: DOM.Node.ID("new-document"), nodeType: 9, nodeName: "#document")
     await enqueueStartupReplies(on: runtime.backend, document: document)
-    await runtime.backend.emit(
-        .didCommitProvisionalTarget(WebInspectorTargetCommitLifecycle(
-            oldTargetID: .currentPage,
-            newTarget: WebInspectorLifecycleTarget(
-                id: .currentPage,
-                kind: .page,
-                frameID: FrameID("main-frame"),
-                isProvisional: false,
-                pageBindingID: "replacement-agent"
-            )
-        )),
-        target: target
+    let commit = WebInspectorTargetCommitLifecycle(
+        oldTargetID: .currentPage,
+        newTarget: WebInspectorLifecycleTarget(
+            id: .currentPage, kind: .page, frameID: FrameID("main-frame"),
+            isProvisional: false, pageBindingID: "replacement-agent"
+        )
     )
-
+    context.apply(.didCommitProvisionalTarget(commit))
+    context.apply(.didCommitProvisionalTarget(commit))
     try await waitUntil(in: context) { context.dom.rootNode?.id == DOMNode.ID(document.id) }
     #expect(context.initializationErrors == ["Network": failure])
     #expect(context.state == .attached)
@@ -1051,8 +1046,8 @@ func restartSynchronouslyRejectsSupersededOrderedEventsAcrossDomains() async thr
 }
 
 @MainActor
-@Test
-func startupRefetchesDocumentWhenMainFrameNavigatesBeforeAttach() async throws {
+@Test(arguments: [false, true])
+func startupRefetchesDocumentWhenMainFrameNavigatesBeforeAttach(initialFetchFails: Bool) async throws {
     let runtime = try await WebInspectorProxyTestRuntime.start()
     let target = try await runtime.proxy.waitForCurrentPage()
     let consoleGate = WebInspectorTestGate()
@@ -1065,11 +1060,18 @@ func startupRefetchesDocumentWhenMainFrameNavigatesBeforeAttach() async throws {
     await runtime.backend.enqueue((), for: "Page", method: "enable")
     await runtime.backend.enqueue((), for: "Runtime", method: "enable")
     await runtime.backend.enqueue((), for: "Network", method: "enable")
-    await runtime.backend.enqueue(
-        DOM.Node(id: staleDocumentID, nodeType: 9, nodeName: "#document"),
-        for: "DOM",
-        method: "getDocument"
-    )
+    if initialFetchFails {
+        await runtime.backend.enqueueFailure(
+            WebInspectorProxyError.commandFailed(domain: "DOM", method: "getDocument", message: "Document unavailable"),
+            for: "DOM", method: "getDocument"
+        )
+    } else {
+        await runtime.backend.enqueue(
+            DOM.Node(id: staleDocumentID, nodeType: 9, nodeName: "#document"),
+            for: "DOM",
+            method: "getDocument"
+        )
+    }
     await runtime.backend.enqueue(
         DOM.Node(id: freshDocumentID, nodeType: 9, nodeName: "#document"),
         for: "DOM",
@@ -1097,6 +1099,7 @@ func startupRefetchesDocumentWhenMainFrameNavigatesBeforeAttach() async throws {
 
     try await waitUntil(in: context) { context.dom.rootNode?.id == DOMNode.ID(freshDocumentID) }
     #expect(context.state == .attached)
+    #expect(context.initializationErrors["DOM"] == nil)
     #expect(context.dom.node(for: DOMNode.ID(staleDocumentID)) == nil)
     #expect(await runtime.backend.recordedCommands() == startupCommands + [
         RecordedCommand(domain: "DOM", method: "getDocument")
