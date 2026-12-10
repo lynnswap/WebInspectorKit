@@ -518,6 +518,18 @@ func consecutiveCommitsAcquireNewDomainLeasesAndKeepTheDocumentOnNetworkFailure(
     try await waitUntil(in: context) { context.dom.rootNode?.id == DOMNode.ID(document.id) }
     #expect(context.initializationErrors == ["Network": failure])
     #expect(context.state == .attached)
+
+    let replacement = WebInspectorTargetCommitLifecycle(
+        oldTargetID: .currentPage,
+        newTarget: WebInspectorLifecycleTarget(
+            id: .currentPage, kind: .page, frameID: FrameID("main-frame"),
+            isProvisional: false, pageBindingID: "next-agent"
+        )
+    )
+    await enqueueStartupReplies(on: runtime.backend)
+    context.apply(.didCommitProvisionalTarget(replacement))
+    #expect(context.initializationErrors["Network"] == nil)
+    try await waitUntil(in: context) { context.dom.rootNode != nil }
 }
 
 @MainActor

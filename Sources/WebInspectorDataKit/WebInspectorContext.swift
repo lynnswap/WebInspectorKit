@@ -1227,7 +1227,6 @@ package final class WebInspectorContext {
         advanceCurrentPageGeneration()
         advanceDOMDocumentGeneration()
         resetAttachmentBackedModels()
-        observed.initializationErrors.removeAll()
         teardownError = nil
         teardownError = await disableEnabledDomains()
         transition(to: .detached)
@@ -1525,7 +1524,14 @@ package final class WebInspectorContext {
         consoleStore.resetBeforeReplay()
     }
 
-    private func resetCurrentPageLifecycleModels() {
+    private func resetCurrentPageLifecycleModels(retainingDomainLeases: Bool = false) {
+        if retainingDomainLeases {
+            let retainedDomains = domainTrackingTargets.keys.map(\.rawValue)
+            observed.initializationErrors = observed.initializationErrors.filter { retainedDomains.contains($0.key) }
+        } else {
+            observed.initializationErrors.removeAll()
+        }
+        networkResourceTreeError = nil
         resetDOM()
         runtimeStore.clearExecutionContexts(page: currentPage)
         consoleStore.clear()
@@ -2079,7 +2085,6 @@ extension WebInspectorContext {
         networkRecorder.targetCommitted(commit)
         let refreshedTarget = target.withPageBinding(from: commit.newTarget)
         let retainsProtocolAgent = target.pageBindingID == refreshedTarget.pageBindingID
-            && state == .attached
             && domainTrackingTargets.values.allSatisfy { $0.pageBindingID == refreshedTarget.pageBindingID }
         currentPage = refreshedTarget
 
@@ -2089,7 +2094,7 @@ extension WebInspectorContext {
         domDocumentLoad.cancel()
         let generation = advanceCurrentPageGeneration()
         advanceDOMDocumentGeneration()
-        resetCurrentPageLifecycleModels()
+        resetCurrentPageLifecycleModels(retainingDomainLeases: retainsProtocolAgent)
         let documentLoadID = domDocumentLoad.begin()
 
         currentPageRetargetTask = Task { [weak self, refreshedTarget, generation] in
@@ -2283,7 +2288,6 @@ extension WebInspectorContext {
                 // page, so stop presenting the destroyed page's state and wait
                 // for the next page target to appear.
                 currentPage = nil
-                observed.initializationErrors.removeAll()
                 resetCurrentPageLifecycleModels()
                 if state == .attached {
                     transition(to: .attaching)
