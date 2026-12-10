@@ -35,8 +35,7 @@ func nativeInitialTargetDiscoveryAppliesEverySynchronousMainQueueCallback() asyn
     let page = try #require(snapshot.targetsByID[ProtocolTarget.ID("initial-page")])
     let frame = try #require(snapshot.targetsByID[ProtocolTarget.ID("initial-frame")])
     #expect(snapshot.currentMainPageTargetID == page.id)
-    #expect(page.capabilities == .pageDefault)
-    #expect(frame.capabilities.isEmpty)
+    #expect(frame.kind == .frame)
 
     await graph.close()
 }

@@ -247,7 +247,6 @@ package struct LiveWebInspectorProxyBackend: WebInspectorProxyBackend {
         case .malformedMessage,
              .missingMainPageTarget,
              .missingTarget,
-             .unsupportedDomain,
              .inspectedPageProcessTerminated:
             return WebInspectorProxyError.commandFailed(
                 domain: domain,

@@ -14,6 +14,27 @@ package extension ProtocolTarget {
             self.rawValue = rawValue
         }
 
+        /// The frame and process identifiers carried by a process-qualified frame target.
+        package var processQualifiedFrameID: ProtocolFrame.ID? {
+            let prefix = "frame-"
+            guard rawValue.hasPrefix(prefix) else {
+                return nil
+            }
+            let components = rawValue
+                .dropFirst(prefix.count)
+                .split(separator: "-", omittingEmptySubsequences: false)
+                .map(String.init)
+            guard components.count == 2,
+                  let frameValue = UInt64(components[0]),
+                  String(frameValue) == components[0],
+                  let processValue = UInt64(components[1]),
+                  String(processValue) == components[1]
+            else {
+                return nil
+            }
+            return ProtocolFrame.ID("frame-\(processValue).\(frameValue)")
+        }
+
         package var description: String {
             rawValue
         }
@@ -78,51 +99,11 @@ package extension ProtocolTarget {
 }
 
 package extension ProtocolTarget {
-    struct Capabilities: OptionSet, Equatable, Hashable, Sendable {
-        package let rawValue: UInt8
-
-        package init(rawValue: UInt8) {
-            self.rawValue = rawValue
-        }
-
-        package static let dom = Self(rawValue: 1 << 0)
-        package static let runtime = Self(rawValue: 1 << 1)
-        package static let target = Self(rawValue: 1 << 2)
-        package static let inspector = Self(rawValue: 1 << 3)
-        package static let network = Self(rawValue: 1 << 4)
-        package static let css = Self(rawValue: 1 << 5)
-        package static let console = Self(rawValue: 1 << 6)
-
-        package static let pageDefault: Self = [.dom, .runtime, .target, .inspector, .network, .css, .console]
-        package static let frameDefault: Self = []
-        package static let workerDefault: Self = [.runtime, .console]
-        package static let serviceWorkerDefault: Self = [.runtime, .network, .console]
-
-        package static func protocolDefault(for kind: Kind) -> Self {
-            switch kind {
-            case .page:
-                return .pageDefault
-            case .frame:
-                return .frameDefault
-            case .worker:
-                return .workerDefault
-            case .serviceWorker:
-                return .serviceWorkerDefault
-            case .other:
-                return []
-            }
-        }
-
-    }
-}
-
-package extension ProtocolTarget {
     struct Record: Equatable, Sendable {
         package var id: ID
         package var kind: Kind
         package var frameID: ProtocolFrame.ID?
         package var parentFrameID: ProtocolFrame.ID?
-        package var capabilities: Capabilities
         package var isProvisional: Bool
         package var isPaused: Bool
 
@@ -131,7 +112,6 @@ package extension ProtocolTarget {
             kind: Kind,
             frameID: ProtocolFrame.ID? = nil,
             parentFrameID: ProtocolFrame.ID? = nil,
-            capabilities: Capabilities? = nil,
             isProvisional: Bool = false,
             isPaused: Bool = false
         ) {
@@ -139,7 +119,6 @@ package extension ProtocolTarget {
             self.kind = kind
             self.frameID = frameID
             self.parentFrameID = parentFrameID
-            self.capabilities = capabilities ?? Capabilities.protocolDefault(for: kind)
             self.isProvisional = isProvisional
             self.isPaused = isPaused
         }

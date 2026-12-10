@@ -899,10 +899,6 @@ public actor WebInspectorProxy {
             return WebInspectorProxyTerminalFailure.transportFailed(transportError).publicError
         case let .missingTarget(targetID):
             return WebInspectorProxyError.disconnected("Target \(targetID.rawValue) disappeared during bootstrap.")
-        case let .unsupportedDomain(domain, targetID):
-            return WebInspectorProxyError.disconnected(
-                "Target \(targetID.rawValue) does not support \(domain.description) during bootstrap."
-            )
         case .inspectedPageProcessTerminated:
             return WebInspectorProxyError.disconnected("Inspected page process terminated during bootstrap.")
         case .malformedMessage:

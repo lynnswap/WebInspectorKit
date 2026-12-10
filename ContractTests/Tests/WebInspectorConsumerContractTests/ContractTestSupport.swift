@@ -93,7 +93,7 @@ struct ContractEventStreamEnded: Error {}
 @MainActor
 final class ContractDataKitActor {
     private let runtime: WebInspectorProxyTestRuntime
-    private let inspector = WebInspector()
+    let inspector = WebInspector()
 
     init(runtime: WebInspectorProxyTestRuntime) {
         self.runtime = runtime
@@ -112,9 +112,6 @@ final class ContractDataKitActor {
             requiresDomainEnableReplies: requiresDomainEnableReplies,
             pageEnableFailure: pageEnableFailure
         )
-        if pageEnableFailure != nil {
-            await runtime.backend.enqueue((), for: "Inspector", method: "disable")
-        }
         try await inspector.attachForTesting(to: runtime.proxy)
         return target
     }

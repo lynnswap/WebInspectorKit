@@ -148,8 +148,7 @@ func transportBackedFrameRuntimeAndConsoleEventsKeepTargetScope() async throws {
     let scopedContextID = Runtime.ExecutionContext.ID("7", scopedToTargetRawValue: frameTargetID.rawValue)
     let (backend, transport, context) = try await startTransportBackedContext(
         targetID: pageTargetID,
-        documentID: "1",
-        protocolProfile: .latest
+        documentID: "1"
     )
     let startupMessageCount = await backend.sentTargetMessages().count
 

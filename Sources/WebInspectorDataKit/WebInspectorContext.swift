@@ -72,8 +72,8 @@ package final class WebInspectorContext {
         fileprivate var pageBindingID: String?
     }
 
-    private struct LoadedDOMDocument {
-        var node: DOM.Node
+    private struct DOMDocumentLoadResult {
+        var node: DOM.Node?
         var generation: Int
         var loadID: UInt64
         var bootstrapID: UInt64
@@ -144,6 +144,7 @@ package final class WebInspectorContext {
     final class ObservedState {
         var state: State = .attaching
         var teardownError: WebInspectorProxyError?
+        var initializationErrors: [String: WebInspectorProxyError] = [:]
         var networkResourceTreeError: WebInspectorProxyError?
         var rootNode: DOMNode?
         var selectedNode: DOMNode?
@@ -172,6 +173,8 @@ package final class WebInspectorContext {
             #endif
         }
     }
+
+    var initializationErrors: [String: WebInspectorProxyError] { observed.initializationErrors }
 
     private(set) var networkResourceTreeError: WebInspectorProxyError? {
         get { observed.networkResourceTreeError }
@@ -377,6 +380,7 @@ package final class WebInspectorContext {
         invalidateElementPicker()
         isElementPickerEnabled = false
         state = .attaching
+        observed.initializationErrors.removeAll()
         teardownError = nil
         networkRecorder.beginAttachment()
         let generation = currentPageGeneration
@@ -1349,12 +1353,30 @@ package final class WebInspectorContext {
         on target: WebInspectorTarget,
         generation: Int
     ) async throws {
-        try await domainEnablement.acquire(domain, on: target)
-        guard isCurrentPageGeneration(generation) else {
-            await releaseLateAcquiredDomain(domain, on: target)
-            return
+        guard domainTrackingTargets[domain] == nil else { return }
+        do {
+            let initializationError = try await domainEnablement.acquire(domain, on: target)
+            guard isCurrentPageGeneration(generation) else {
+                await releaseLateAcquiredDomain(domain, on: target)
+                return
+            }
+            domainTrackingTargets[domain] = target
+            try checkPageGeneration(generation)
+            if let initializationError { throw initializationError }
+            observed.initializationErrors.removeValue(forKey: domain.rawValue)
+        } catch let error as WebInspectorProxyError {
+            try checkPageGeneration(generation)
+            try recordInitializationError(error, domain: domain.rawValue)
         }
-        domainTrackingTargets[domain] = target
+    }
+
+    private func recordInitializationError(_ error: WebInspectorProxyError, domain: String) throws {
+        switch error {
+        case .commandFailed, .timeout:
+            observed.initializationErrors[domain] = error
+        case .closed, .disconnected, .unsupported, .attachFailed:
+            throw error
+        }
     }
 
     private func loadNetworkResourceTree(
@@ -1411,7 +1433,7 @@ package final class WebInspectorContext {
     private func loadCurrentDOMDocument(
         on target: WebInspectorTarget,
         loadID: UInt64
-    ) async throws -> LoadedDOMDocument {
+    ) async throws -> DOMDocumentLoadResult {
         while true {
             guard Task.isCancelled == false,
                   domDocumentLoad.isCurrent(loadID) else {
@@ -1422,6 +1444,13 @@ package final class WebInspectorContext {
             let reply: WebInspectorProxyCommandReply<DOM.Node>
             do {
                 reply = try await target.dom.getDocumentWithReplyBoundary()
+            } catch let error as WebInspectorProxyError {
+                domDocumentLoad.abandonBootstrap(loadID: loadID, bootstrapID: bootstrapID)
+                try Task.checkCancellation()
+                guard domDocumentLoad.isCurrent(loadID) else { throw CancellationError() }
+                guard isDOMDocumentGeneration(generation) else { continue }
+                try recordInitializationError(error, domain: "DOM")
+                return DOMDocumentLoadResult(node: nil, generation: generation, loadID: loadID, bootstrapID: bootstrapID)
             } catch {
                 domDocumentLoad.abandonBootstrap(loadID: loadID, bootstrapID: bootstrapID)
                 throw error
@@ -1446,7 +1475,7 @@ package final class WebInspectorContext {
                 domDocumentLoad.abandonBootstrap(loadID: loadID, bootstrapID: bootstrapID)
                 continue
             }
-            return LoadedDOMDocument(
+            return DOMDocumentLoadResult(
                 node: reply.value,
                 generation: generation,
                 loadID: loadID,
@@ -1456,10 +1485,10 @@ package final class WebInspectorContext {
     }
 
     private func reloadDOMDocumentIfNeeded(
-        _ document: LoadedDOMDocument,
+        _ document: DOMDocumentLoadResult,
         on target: WebInspectorTarget,
         loadID: UInt64
-    ) async throws -> LoadedDOMDocument {
+    ) async throws -> DOMDocumentLoadResult {
         precondition(document.loadID == loadID, "DOM document load authority changed within one operation.")
         if isDOMDocumentGeneration(document.generation) {
             return document
@@ -1472,14 +1501,19 @@ package final class WebInspectorContext {
     }
 
     private func applyLoadedDOMDocument(
-        _ document: LoadedDOMDocument,
+        _ document: DOMDocumentLoadResult,
         reason: DOMTreeSnapshotReason = .initialDocument
     ) {
+        guard let node = document.node else {
+            resetDOM()
+            return
+        }
+        observed.initializationErrors.removeValue(forKey: "DOM")
         let bufferedEvents = domDocumentLoad.finishBootstrap(
             loadID: document.loadID,
             bootstrapID: document.bootstrapID
         )
-        applyDocument(document.node, reason: reason)
+        applyDocument(node, reason: reason)
         for event in bufferedEvents {
             apply(event)
         }
@@ -1490,7 +1524,14 @@ package final class WebInspectorContext {
         consoleStore.resetBeforeReplay()
     }
 
-    private func resetCurrentPageLifecycleModels() {
+    private func resetCurrentPageLifecycleModels(retainingDomainLeases: Bool = false) {
+        if retainingDomainLeases {
+            let retainedDomains = domainTrackingTargets.keys.map(\.rawValue)
+            observed.initializationErrors = observed.initializationErrors.filter { retainedDomains.contains($0.key) }
+        } else {
+            observed.initializationErrors.removeAll()
+        }
+        networkResourceTreeError = nil
         resetDOM()
         runtimeStore.clearExecutionContexts(page: currentPage)
         consoleStore.clear()
@@ -2044,7 +2085,7 @@ extension WebInspectorContext {
         networkRecorder.targetCommitted(commit)
         let refreshedTarget = target.withPageBinding(from: commit.newTarget)
         let retainsProtocolAgent = target.pageBindingID == refreshedTarget.pageBindingID
-            && hasRequiredCurrentPageDomainLeases(for: target)
+            && domainTrackingTargets.values.allSatisfy { $0.pageBindingID == refreshedTarget.pageBindingID }
         currentPage = refreshedTarget
 
         currentPageRetargetTask?.cancel()
@@ -2053,7 +2094,7 @@ extension WebInspectorContext {
         domDocumentLoad.cancel()
         let generation = advanceCurrentPageGeneration()
         advanceDOMDocumentGeneration()
-        resetCurrentPageLifecycleModels()
+        resetCurrentPageLifecycleModels(retainingDomainLeases: retainsProtocolAgent)
         let documentLoadID = domDocumentLoad.begin()
 
         currentPageRetargetTask = Task { [weak self, refreshedTarget, generation] in
@@ -2064,15 +2105,6 @@ extension WebInspectorContext {
                 retainDomainLeases: retainsProtocolAgent,
                 committedFrom: target
             )
-        }
-    }
-
-    private func hasRequiredCurrentPageDomainLeases(for target: WebInspectorTarget) -> Bool {
-        [WebInspectorEnabledDomain.inspector, .page, .runtime, .network, .console].allSatisfy { domain in
-            guard let trackingTarget = domainTrackingTargets[domain] else {
-                return false
-            }
-            return trackingTarget.pageBindingID == target.pageBindingID
         }
     }
 
@@ -2089,34 +2121,19 @@ extension WebInspectorContext {
                 currentPageRetargetTask = nil
             }
         }
-        let enablesPageDomain: Bool
-        if retainDomainLeases {
-            enablesPageDomain = false
-        } else if previousTarget != nil {
-            let retainedPageLease = await prepareDomainLeasesForCommittedTarget(
-                to: target,
-                generation: generation
-            )
-            guard Task.isCancelled == false,
-                  isCurrentPageGeneration(generation) else {
-                return
+        if !retainDomainLeases {
+            if previousTarget != nil {
+                await prepareDomainLeasesForCommittedTarget(to: target, generation: generation)
+            } else {
+                await discardCurrentPageDomainLeases()
             }
-            enablesPageDomain = retainedPageLease == false
-        } else {
-            await discardCurrentPageDomainLeases()
-            enablesPageDomain = true
         }
 
         do {
             try checkPageGeneration(generation)
-            if retainDomainLeases == false {
-                let domains: [WebInspectorEnabledDomain] = enablesPageDomain
-                    ? [.inspector, .page, .runtime, .network]
-                    : [.inspector, .runtime, .network]
-                for domain in domains {
-                    try await enableDomainTracking(domain, on: target, generation: generation)
-                    try checkPageGeneration(generation)
-                }
+            for domain in [WebInspectorEnabledDomain.inspector, .page, .runtime, .network] {
+                try await enableDomainTracking(domain, on: target, generation: generation)
+                try checkPageGeneration(generation)
             }
             try await loadNetworkResourceTree(on: target, generation: generation)
             var document = try await loadCurrentDOMDocument(
@@ -2124,10 +2141,8 @@ extension WebInspectorContext {
                 loadID: documentLoadID
             )
             try checkPageGeneration(generation)
-            if retainDomainLeases == false {
-                try await enableDomainTracking(.console, on: target, generation: generation)
-                try checkPageGeneration(generation)
-            }
+            try await enableDomainTracking(.console, on: target, generation: generation)
+            try checkPageGeneration(generation)
             document = try await reloadDOMDocumentIfNeeded(
                 document,
                 on: target,
@@ -2160,21 +2175,20 @@ extension WebInspectorContext {
     private func prepareDomainLeasesForCommittedTarget(
         to committedTarget: WebInspectorTarget,
         generation: Int
-    ) async -> Bool {
+    ) async {
         await styleEditor.trackingLeases.discardAll()
         guard Task.isCancelled == false,
               isCurrentPageGeneration(generation) else {
-            return false
+            return
         }
         for domain in [WebInspectorEnabledDomain.inspector, .runtime, .network, .console] {
             await discardDomainTrackingLease(domain)
         }
 
         guard domainTrackingTargets[.page] != nil else {
-            return false
+            return
         }
         domainTrackingTargets[.page] = committedTarget
-        return true
     }
 
     private func applyCurrentPageFrameNavigated(

@@ -26,11 +26,18 @@ enum WebInspectorEnabledDomain: Hashable, Sendable {
         }
     }
 
-    fileprivate func enable(on target: WebInspectorTarget) async throws {
+    // Once enable succeeds the lease owns a disable, even if the Inspector handshake fails.
+    fileprivate func enable(on target: WebInspectorTarget) async throws -> WebInspectorProxyError? {
         switch self {
         case .inspector:
             try await target.inspector.enable()
-            try await target.inspector.initialized()
+            do {
+                try await target.inspector.initialized()
+            } catch let error as WebInspectorProxyError {
+                return error
+            } catch {
+                return commandFailed(method: "initialized", error: error)
+            }
         case .page:
             try await target.page.enable()
         case .console:
@@ -42,6 +49,7 @@ enum WebInspectorEnabledDomain: Hashable, Sendable {
         case .css:
             try await target.css.enable()
         }
+        return nil
     }
 
     fileprivate func disable(on target: WebInspectorTarget) async throws {
@@ -93,8 +101,8 @@ private struct AcquireWaitingForDisableWaiterForTesting: Sendable {
 
 actor WebInspectorDomainEnablementRegistry {
     private enum Entry: Sendable {
-        case enabling(count: Int, generation: Int, task: Task<Void, any Error>)
-        case enabled(count: Int)
+        case enabling(count: Int, generation: Int, task: Task<WebInspectorProxyError?, any Error>)
+        case enabled(count: Int, initializationError: WebInspectorProxyError?)
         case disabling(generation: Int, task: Task<WebInspectorProxyError?, Never>)
     }
 
@@ -177,22 +185,23 @@ actor WebInspectorDomainEnablementRegistry {
     }
 #endif
 
-    func acquire(_ domain: WebInspectorEnabledDomain, on target: WebInspectorTarget) async throws {
+    @discardableResult
+    func acquire(_ domain: WebInspectorEnabledDomain, on target: WebInspectorTarget) async throws -> WebInspectorProxyError? {
         let key = WebInspectorDomainEnablementKey(target: target, domain: domain)
 
         switch entries[key] {
-        case let .enabled(count):
-            entries[key] = .enabled(count: count + 1)
+        case let .enabled(count, initializationError):
+            entries[key] = .enabled(count: count + 1, initializationError: initializationError)
             WebInspectorDataKitLog.debug(
                 "domain acquire shared domain=\(domain.rawValue) target=\(target.id.rawValue) count=\(count + 1)"
             )
-            return
+            return initializationError
         case let .enabling(count, generation, task):
             entries[key] = .enabling(count: count + 1, generation: generation, task: task)
             WebInspectorDataKitLog.debug(
                 "domain acquire pending domain=\(domain.rawValue) target=\(target.id.rawValue) count=\(count + 1)"
             )
-            try await finishEnabling(key: key, domain: domain, generation: generation, task: task)
+            return try await finishEnabling(key: key, domain: domain, generation: generation, task: task)
         case let .disabling(generation, task):
             WebInspectorDataKitLog.debug(
                 "domain acquire waits for disable domain=\(domain.rawValue) target=\(target.id.rawValue)"
@@ -201,16 +210,16 @@ actor WebInspectorDomainEnablementRegistry {
             if let error = await finishDisabling(key: key, domain: domain, generation: generation, task: task) {
                 throw error
             }
-            try await acquire(domain, on: target)
+            return try await acquire(domain, on: target)
         case nil:
             let generation = nextGeneration
             nextGeneration += 1
-            let task = Task<Void, any Error> {
+            let task = Task<WebInspectorProxyError?, any Error> {
                 try await domain.enable(on: target)
             }
             entries[key] = .enabling(count: 1, generation: generation, task: task)
             WebInspectorDataKitLog.debug("domain enable start domain=\(domain.rawValue) target=\(target.id.rawValue)")
-            try await finishEnabling(key: key, domain: domain, generation: generation, task: task)
+            return try await finishEnabling(key: key, domain: domain, generation: generation, task: task)
         }
     }
 
@@ -218,10 +227,10 @@ actor WebInspectorDomainEnablementRegistry {
         let key = WebInspectorDomainEnablementKey(target: target, domain: domain)
 
         switch entries[key] {
-        case let .enabled(count):
+        case let .enabled(count, initializationError):
             precondition(count > 0, "WebInspector domain enablement count must be positive.")
             if count > 1 {
-                entries[key] = .enabled(count: count - 1)
+                entries[key] = .enabled(count: count - 1, initializationError: initializationError)
                 WebInspectorDataKitLog.debug(
                     "domain release shared domain=\(domain.rawValue) target=\(target.id.rawValue) count=\(count - 1)"
                 )
@@ -269,10 +278,10 @@ actor WebInspectorDomainEnablementRegistry {
         let key = WebInspectorDomainEnablementKey(target: target, domain: domain)
 
         switch entries[key] {
-        case let .enabled(count):
+        case let .enabled(count, initializationError):
             precondition(count > 0, "WebInspector domain enablement count must be positive.")
             if count > 1 {
-                entries[key] = .enabled(count: count - 1)
+                entries[key] = .enabled(count: count - 1, initializationError: initializationError)
                 WebInspectorDataKitLog.debug(
                     "domain lease discarded shared domain=\(domain.rawValue) target=\(target.id.rawValue) count=\(count - 1)"
                 )
@@ -321,17 +330,18 @@ actor WebInspectorDomainEnablementRegistry {
         key: WebInspectorDomainEnablementKey,
         domain: WebInspectorEnabledDomain,
         generation: Int,
-        task: Task<Void, any Error>
-    ) async throws {
+        task: Task<WebInspectorProxyError?, any Error>
+    ) async throws -> WebInspectorProxyError? {
         do {
-            try await task.value
+            let initializationError = try await task.value
             if case let .enabling(count, currentGeneration, _) = entries[key],
                currentGeneration == generation {
-                entries[key] = .enabled(count: count)
+                entries[key] = .enabled(count: count, initializationError: initializationError)
                 WebInspectorDataKitLog.debug(
                     "domain enable finished domain=\(domain.rawValue) target=\(key.targetID.rawValue) count=\(count)"
                 )
             }
+            return initializationError
         } catch {
             if case let .enabling(_, currentGeneration, _) = entries[key],
                currentGeneration == generation {
@@ -403,10 +413,10 @@ actor WebInspectorDomainEnablementRegistry {
     private nonisolated static func disableAfterPendingEnable(
         _ domain: WebInspectorEnabledDomain,
         on target: WebInspectorTarget,
-        task: Task<Void, any Error>
+        task: Task<WebInspectorProxyError?, any Error>
     ) async -> WebInspectorProxyError? {
         do {
-            try await task.value
+            _ = try await task.value
         } catch {
             WebInspectorDataKitLog.debug(
                 "domain release pending skipped disable domain=\(domain.rawValue) target=\(target.id.rawValue) error=\(String(describing: error))"

@@ -247,7 +247,6 @@ func transportDoesNotGuessRootNetworkOriginAcrossSameLoaderPageTargets() async t
 func transportUsesUniqueFrameLoaderOriginDespiteCompetingFrameTargets() async throws {
     let transport = TransportSession(
         backend: FakeTransportBackend(),
-        protocolProfile: .latest,
         responseTimeout: .milliseconds(750)
     )
     await installPageTarget(in: transport)
@@ -316,7 +315,6 @@ func transportUsesNonemptyRootNetworkTargetIDAsExactPageOrigin() async throws {
 func transportResolvesEmptyRootNetworkTargetIDFromExactFrameTopology() async throws {
     let transport = TransportSession(
         backend: FakeTransportBackend(),
-        protocolProfile: .latest,
         responseTimeout: .milliseconds(750)
     )
     await installPageTarget(in: transport)
@@ -579,7 +577,6 @@ func transportBackendRoutesProcessQualifiedRequestThroughLatestRootAgent() async
     let backend = FakeTransportBackend()
     let transport = TransportSession(
         backend: backend,
-        protocolProfile: .latest,
         responseTimeout: .milliseconds(750)
     )
     await installPageTarget(in: transport)
@@ -773,7 +770,6 @@ func transportBackendKeepsBackendResourceIdentifierOnScopedFrameRequests() async
     let backend = FakeTransportBackend()
     let transport = TransportSession(
         backend: backend,
-        protocolProfile: .latest,
         responseTimeout: .milliseconds(750)
     )
     await installPageTarget(in: transport)
@@ -819,7 +815,6 @@ func transportBackendRoutesFrameOwnedRequestNodeThroughFrameDOMAgent() async thr
     let backend = FakeTransportBackend()
     let transport = TransportSession(
         backend: backend,
-        protocolProfile: .latest,
         responseTimeout: .milliseconds(750)
     )
     await installPageTarget(in: transport)
@@ -906,7 +901,6 @@ func transportBackendAssociatesFrameTargetCreatedAfterPageTopology() async throw
     let backend = FakeTransportBackend()
     let transport = TransportSession(
         backend: backend,
-        protocolProfile: .latest,
         responseTimeout: .milliseconds(750)
     )
     await installPageTarget(in: transport)
@@ -959,7 +953,6 @@ func transportBackendTreatsLatestRootNetworkTargetAsProcessMetadata() async thro
     let backend = FakeTransportBackend()
     let transport = TransportSession(
         backend: backend,
-        protocolProfile: .latest,
         responseTimeout: .milliseconds(750)
     )
     await installPageTarget(in: transport)
@@ -998,7 +991,6 @@ func transportBackendDeliversLatestRootNetworkWithoutFrameTopology() async throw
     let backend = FakeTransportBackend()
     let transport = TransportSession(
         backend: backend,
-        protocolProfile: .latest,
         responseTimeout: .milliseconds(750)
     )
     await installPageTarget(in: transport)
@@ -1031,7 +1023,6 @@ func transportBackendPreservesLargeLatestRootNetworkBurstInFIFOOrder() async thr
     let backend = FakeTransportBackend()
     let transport = TransportSession(
         backend: backend,
-        protocolProfile: .latest,
         responseTimeout: .milliseconds(750)
     )
     await installPageTarget(in: transport)
@@ -1077,7 +1068,6 @@ func transportBackendDecodesWebSocketHandshakeEventsForTargetRoute() async throw
     let backend = FakeTransportBackend()
     let transport = TransportSession(
         backend: backend,
-        protocolProfile: .latest,
         responseTimeout: .milliseconds(750)
     )
     await installPageTarget(in: transport)
@@ -1138,7 +1128,6 @@ func transportBackendPreservesEveryWebSocketOpcodeDirectionMaskAndPayloadMetadat
     let backend = FakeTransportBackend()
     let transport = TransportSession(
         backend: backend,
-        protocolProfile: .latest,
         responseTimeout: .milliseconds(750)
     )
     await installPageTarget(in: transport)

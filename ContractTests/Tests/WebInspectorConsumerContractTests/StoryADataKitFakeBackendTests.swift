@@ -19,7 +19,7 @@ func fakeBackendDrivesDataKitDOMNetworkAndRuntimeContracts() async throws {
 
 @MainActor
 @Test
-func dataKitStartupSurfacesPageEnableFailure() async throws {
+func pageEnableFailureIsReportedWhileDOMRemainsAvailable() async throws {
     let runtime = try await WebInspectorProxyTestRuntime.start()
     let owner = ContractDataKitActor(runtime: runtime)
     let failure = WebInspectorProxyError.commandFailed(
@@ -30,9 +30,11 @@ func dataKitStartupSurfacesPageEnableFailure() async throws {
 
     do {
         try await owner.start(pageEnableFailure: failure)
-        Issue.record("Expected Page.enable to fail DataKit startup.")
+        #expect(owner.inspector.initializationErrors == ["Page": failure])
+        #expect(owner.inspector.dom.rootNode?.nodeName == "#document")
     } catch {
-        #expect(error as? WebInspectorProxyError == failure)
+        await owner.close()
+        throw error
     }
     await owner.close()
 }

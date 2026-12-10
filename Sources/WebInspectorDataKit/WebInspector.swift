@@ -96,6 +96,13 @@ public final class WebInspector {
         attachment.state
     }
 
+    /// Commands that failed while starting a domain of the current page, keyed by
+    /// Web Inspector protocol domain (for example, "Network" or "DOM").
+    /// Successfully initialized domains continue to deliver data.
+    public var initializationErrors: [String: WebInspectorProxyError] {
+        attachment.context.initializationErrors
+    }
+
     /// The web view that the inspector was last asked to attach to, or `nil`
     /// after ``detach()``.
     ///

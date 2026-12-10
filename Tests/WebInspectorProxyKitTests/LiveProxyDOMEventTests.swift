@@ -103,7 +103,6 @@ func transportBackendNormalizesInspectorInspectToDOMInspectEvent() async throws 
     let backend = FakeTransportBackend()
     let transport = TransportSession(
         backend: backend,
-        protocolProfile: .latest,
         responseTimeout: .milliseconds(750)
     )
     await installPageTarget(in: transport)
@@ -146,7 +145,6 @@ func transportBackendNormalizesLatestRootInspectorInspectToPageDOMInspectEvent()
     let backend = FakeTransportBackend()
     let transport = TransportSession(
         backend: backend,
-        protocolProfile: .latest,
         responseTimeout: .milliseconds(750)
     )
     await installPageTarget(in: transport)
@@ -195,7 +193,6 @@ func transportBackendProjectsFrameDOMEventsBeforePageTopologyAndRoutesScopedComm
     let backend = FakeTransportBackend()
     let transport = TransportSession(
         backend: backend,
-        protocolProfile: .latest,
         responseTimeout: .milliseconds(750)
     )
     await installPageTarget(in: transport)
