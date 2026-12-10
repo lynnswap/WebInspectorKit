@@ -496,25 +496,16 @@ func documentUpdatedDuringCurrentPageRetargetUsesTheRetargetDocumentLoad() async
 
 @MainActor
 @Test
-func committedTargetRequiredNetworkEnableFailureFailsContext() async throws {
+func committedTargetNetworkFailureKeepsTheNewDocumentObservable() async throws {
     let runtime = try await WebInspectorProxyTestRuntime.start()
     let (target, context) = try await startContext(runtime: runtime)
 
-    await runtime.backend.enqueue((), for: "Inspector", method: "enable")
-    await runtime.backend.enqueue((), for: "Inspector", method: "initialized")
-    await runtime.backend.enqueue((), for: "Runtime", method: "enable")
-    await runtime.backend.enqueueFailure(
-        WebInspectorProxyError.commandFailed(
-            domain: "Network",
-            method: "enable",
-            message: "Network initialization failed"
-        ),
-        for: "Network",
-        method: "enable"
+    let failure = WebInspectorProxyError.commandFailed(
+        domain: "Network", method: "enable", message: "Network is unavailable"
     )
-    await runtime.backend.enqueue((), for: "Runtime", method: "disable")
-    await runtime.backend.enqueue((), for: "Page", method: "disable")
-    await runtime.backend.enqueue((), for: "Inspector", method: "disable")
+    await runtime.backend.enqueueFailure(failure, for: "Network", method: "enable")
+    let document = DOM.Node(id: DOM.Node.ID("new-document"), nodeType: 9, nodeName: "#document")
+    await enqueueStartupReplies(on: runtime.backend, document: document)
     await runtime.backend.emit(
         .didCommitProvisionalTarget(WebInspectorTargetCommitLifecycle(
             oldTargetID: .currentPage,
@@ -529,21 +520,9 @@ func committedTargetRequiredNetworkEnableFailureFailsContext() async throws {
         target: target
     )
 
-    try await waitUntil(in: context) {
-        if case .failed = context.state {
-            return true
-        }
-        return false
-    }
-    guard case let .failed(error) = context.state else {
-        Issue.record("Expected a failed context after required Network.enable failed.")
-        return
-    }
-    #expect(error == .commandFailed(
-        domain: "Network",
-        method: "enable",
-        message: "Network initialization failed"
-    ))
+    try await waitUntil(in: context) { context.dom.rootNode?.id == DOMNode.ID(document.id) }
+    #expect(context.initializationErrors == ["Network": failure])
+    #expect(context.state == .attached)
 }
 
 @MainActor
@@ -603,151 +582,24 @@ func startupEnablesTrackedDomainsBeforeInitialDocumentSnapshot() async throws {
 }
 
 @MainActor
-@Test
-func networkEnableFailureFailsStartupBeforeDocumentFetch() async throws {
+@Test(arguments: ["Network", "Console", "Runtime", "DOM"])
+func unavailableStartupCommandOnlyAffectsItsDomain(domain: String) async throws {
     let runtime = try await WebInspectorProxyTestRuntime.start()
     let target = try await runtime.proxy.waitForCurrentPage()
-
-    await runtime.backend.enqueue((), for: "Inspector", method: "enable")
-    await runtime.backend.enqueue((), for: "Inspector", method: "initialized")
-    await runtime.backend.enqueue((), for: "Page", method: "enable")
-    await runtime.backend.enqueue((), for: "Runtime", method: "enable")
-    await runtime.backend.enqueue((), for: "Runtime", method: "disable")
-    await runtime.backend.enqueue((), for: "Page", method: "disable")
-    await runtime.backend.enqueue((), for: "Inspector", method: "disable")
+    let method = domain == "DOM" ? "getDocument" : "enable"
+    let failure = WebInspectorProxyError.commandFailed(domain: domain, method: method, message: "Method not found")
+    await runtime.backend.enqueueFailure(failure, for: domain, method: method)
+    await enqueueStartupReplies(on: runtime.backend)
 
     let container = WebInspectorContainer(proxy: runtime.proxy)
     let context = container.mainContext
     try await waitForStartupSubscribers(runtime: runtime, target: target)
-    try await waitUntil(in: context) {
-        guard case .failed = context.state else {
-            return false
-        }
-        return true
-    }
-
-    guard case let .failed(error) = context.state else {
-        Issue.record("Expected failed context state.")
-        return
-    }
-    guard case .commandFailed(domain: "Network", method: "enable", message: _) = error else {
-        Issue.record("Expected Network.enable command failure.")
-        return
-    }
-
+    try await waitUntil(in: context) { context.state == .attached }
+    #expect(context.initializationErrors == [domain: failure])
+    #expect((context.dom.rootNode == nil) == (domain == "DOM"))
     let commands = await runtime.backend.recordedCommands()
-    #expect(commands == [
-        RecordedCommand(domain: "Inspector", method: "enable"),
-        RecordedCommand(domain: "Inspector", method: "initialized"),
-        RecordedCommand(domain: "Page", method: "enable"),
-        RecordedCommand(domain: "Runtime", method: "enable"),
-        RecordedCommand(domain: "Network", method: "enable"),
-        RecordedCommand(domain: "Runtime", method: "disable"),
-        RecordedCommand(domain: "Page", method: "disable"),
-        RecordedCommand(domain: "Inspector", method: "disable"),
-    ])
-    #expect(context.dom.rootNode == nil)
-}
-
-@MainActor
-@Test
-func consoleEnableFailureFailsStartupBeforeAttachingDocument() async throws {
-    let runtime = try await WebInspectorProxyTestRuntime.start()
-    let target = try await runtime.proxy.waitForCurrentPage()
-
-    await runtime.backend.enqueue((), for: "Inspector", method: "enable")
-    await runtime.backend.enqueue((), for: "Inspector", method: "initialized")
-    await runtime.backend.enqueue((), for: "Page", method: "enable")
-    await runtime.backend.enqueue((), for: "Runtime", method: "enable")
-    await runtime.backend.enqueue((), for: "Network", method: "enable")
-    await runtime.backend.enqueue(
-        DOM.Node(id: DOM.Node.ID("document"), nodeType: 9, nodeName: "#document"),
-        for: "DOM",
-        method: "getDocument"
-    )
-    await runtime.backend.enqueue((), for: "Runtime", method: "disable")
-    await runtime.backend.enqueue((), for: "Network", method: "disable")
-    await runtime.backend.enqueue((), for: "Page", method: "disable")
-    await runtime.backend.enqueue((), for: "Inspector", method: "disable")
-
-    let container = WebInspectorContainer(proxy: runtime.proxy)
-    let context = container.mainContext
-    try await waitForStartupSubscribers(runtime: runtime, target: target)
-    try await waitUntil(in: context) {
-        guard case .failed = context.state else {
-            return false
-        }
-        return true
-    }
-
-    guard case let .failed(error) = context.state else {
-        Issue.record("Expected failed context state.")
-        return
-    }
-    guard case .commandFailed(domain: "Console", method: "enable", message: _) = error else {
-        Issue.record("Expected Console.enable command failure.")
-        return
-    }
-
-    let commands = await runtime.backend.recordedCommands()
-    #expect(commands == [
-        RecordedCommand(domain: "Inspector", method: "enable"),
-        RecordedCommand(domain: "Inspector", method: "initialized"),
-        RecordedCommand(domain: "Page", method: "enable"),
-        RecordedCommand(domain: "Runtime", method: "enable"),
-        RecordedCommand(domain: "Network", method: "enable"),
-        RecordedCommand(domain: "Page", method: "getResourceTree"),
-        RecordedCommand(domain: "DOM", method: "getDocument"),
-        RecordedCommand(domain: "Console", method: "enable"),
-        RecordedCommand(domain: "Runtime", method: "disable"),
-        RecordedCommand(domain: "Network", method: "disable"),
-        RecordedCommand(domain: "Page", method: "disable"),
-        RecordedCommand(domain: "Inspector", method: "disable"),
-    ])
-    #expect(context.dom.rootNode == nil)
-}
-
-@MainActor
-@Test
-func runtimeEnableFailureFailsStartupBeforeConsoleNetworkAndDocumentFetch() async throws {
-    let runtime = try await WebInspectorProxyTestRuntime.start()
-    let target = try await runtime.proxy.waitForCurrentPage()
-
-    await runtime.backend.enqueue((), for: "Inspector", method: "enable")
-    await runtime.backend.enqueue((), for: "Inspector", method: "initialized")
-    await runtime.backend.enqueue((), for: "Page", method: "enable")
-    await runtime.backend.enqueue((), for: "Page", method: "disable")
-    await runtime.backend.enqueue((), for: "Inspector", method: "disable")
-
-    let container = WebInspectorContainer(proxy: runtime.proxy)
-    let context = container.mainContext
-    try await waitForStartupSubscribers(runtime: runtime, target: target)
-    try await waitUntil(in: context) {
-        guard case .failed = context.state else {
-            return false
-        }
-        return true
-    }
-
-    guard case let .failed(error) = context.state else {
-        Issue.record("Expected failed context state.")
-        return
-    }
-    guard case .commandFailed(domain: "Runtime", method: "enable", message: _) = error else {
-        Issue.record("Expected Runtime.enable command failure.")
-        return
-    }
-
-    let commands = await runtime.backend.recordedCommands()
-    #expect(commands == [
-        RecordedCommand(domain: "Inspector", method: "enable"),
-        RecordedCommand(domain: "Inspector", method: "initialized"),
-        RecordedCommand(domain: "Page", method: "enable"),
-        RecordedCommand(domain: "Runtime", method: "enable"),
-        RecordedCommand(domain: "Page", method: "disable"),
-        RecordedCommand(domain: "Inspector", method: "disable"),
-    ])
-    #expect(context.dom.rootNode == nil)
+    #expect(commands.contains(RecordedCommand(domain: "Page", method: "getResourceTree")))
+    #expect(commands.contains(RecordedCommand(domain: "Console", method: "enable")))
 }
 
 @MainActor

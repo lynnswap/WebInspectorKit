@@ -12,7 +12,6 @@ package actor TransportSession {
     package typealias MessageParser = @Sendable (String) async throws -> ParsedProtocolMessage
 
     private let backend: any TransportBackend
-    private let protocolProfile: WebInspectorProtocolProfile
     private let responseTimeout: Duration?
     private let timeoutSleep: TimeoutSleep
     private let responseTimeoutDidFire: ResponseTimeoutDidFire
@@ -35,7 +34,6 @@ package actor TransportSession {
 
     package init(
         backend: any TransportBackend,
-        protocolProfile: WebInspectorProtocolProfile = .released26,
         responseTimeout: Duration? = nil,
         timeoutSleep: TimeoutSleep? = nil,
         responseTimeoutDidFire: ResponseTimeoutDidFire? = nil,
@@ -44,7 +42,6 @@ package actor TransportSession {
         }
     ) {
         self.backend = backend
-        self.protocolProfile = protocolProfile
         self.responseTimeout = responseTimeout
         self.timeoutSleep = timeoutSleep ?? { try await Task.sleep(for: $0) }
         self.responseTimeoutDidFire = responseTimeoutDidFire ?? {}
@@ -108,7 +105,7 @@ package actor TransportSession {
             throw terminalError
         }
 
-        if isLatestRootNetworkCommand(command) {
+        if isRootNetworkCommand(command) {
             let semanticTargetID: ProtocolTarget.ID?
             switch command.routing {
             case .root:
@@ -133,26 +130,16 @@ package actor TransportSession {
             let routingTargetID = command.domain == .network
                 ? networkRouting.routingTargetID(forStableTargetID: targetID)
                 : targetID
-            guard let target = targetRegistry.target(for: routingTargetID) else {
-                if command.domain == .network,
-                   protocolProfile.usesRootNetworkAgent(
-                       forFrameTargetID: routingTargetID
-                   ) {
-                    return try await sendRoot(
-                        command,
-                        semanticTargetID: routingTargetID
-                    )
-                }
-                throw TransportSession.Error.missingTarget(routingTargetID)
-            }
-            if protocolProfile.usesRootAgent(command.domain, for: target.kind) {
+            // A process-qualified frame uses the page's root Network agent.
+            // The agent can still serve a recorded request after its frame disappears.
+            let targetKind = targetRegistry.target(for: routingTargetID)?.kind
+            if command.domain == .network, (targetKind == nil || targetKind == .frame),
+               routingTargetID.processQualifiedFrameID != nil {
                 return try await sendRoot(command, semanticTargetID: routingTargetID)
             }
-            try requireSupport(for: command, targetID: routingTargetID)
             return try await sendTarget(command, targetID: routingTargetID)
         case let .octopus(pageTarget):
             let resolvedTarget = try pageTarget ?? currentMainPageTarget()
-            try requireSupport(for: command, targetID: resolvedTarget)
             return try await sendTarget(command, targetID: resolvedTarget)
         }
     }
@@ -342,21 +329,6 @@ package actor TransportSession {
         targetRegistry.targetID(forFrameID: frameID)
     }
 
-    private func requireSupport(
-        for command: ProtocolCommand,
-        targetID: ProtocolTarget.ID
-    ) throws {
-        guard let target = targetRegistry.target(for: targetID) else {
-            throw TransportSession.Error.missingTarget(targetID)
-        }
-        guard protocolProfile.supports(command.domain, on: target.kind) else {
-            throw TransportSession.Error.unsupportedDomain(
-                command.domain,
-                targetID: targetID
-            )
-        }
-    }
-
     private func sendRoot(
         _ command: ProtocolCommand,
         semanticTargetID: ProtocolTarget.ID? = nil
@@ -390,11 +362,10 @@ package actor TransportSession {
         )
     }
 
-    private func isLatestRootNetworkCommand(
+    private func isRootNetworkCommand(
         _ command: ProtocolCommand
     ) -> Bool {
-        guard protocolProfile.generation == .latest,
-              command.domain == .network,
+        guard command.domain == .network,
               command.method == "Network.getResponseBody",
               let params = try? TransportMessageParser.decode(
                   NetworkRequestIDParams.self,
@@ -427,6 +398,9 @@ package actor TransportSession {
         _ command: ProtocolCommand,
         targetID: ProtocolTarget.ID
     ) async throws -> ProtocolCommand.Result {
+        guard targetRegistry.target(for: targetID) != nil else {
+            throw TransportSession.Error.missingTarget(targetID)
+        }
         let innerCommandID = allocateCommandID()
         let outerCommandID = allocateCommandID()
         let key = TransportSession.ReplyKey(targetID: targetID, commandID: innerCommandID)
@@ -578,14 +552,7 @@ package actor TransportSession {
         }
 
         let domain = ProtocolDomain(method: method)
-        let isLatestRootNetworkEvent = protocolProfile.generation == .latest
-            && domain == .network
-        // Do not scope or defer these events by frame topology. WebKit's
-        // page-owned ProxyingNetworkAgent has already process-qualified the
-        // requestId; frame and target fields are lifecycle metadata only.
-        let targetID = isLatestRootNetworkEvent
-            ? targetRegistry.currentMainPageTargetID
-            : targetIDForRootEvent(method: method, paramsData: parsed.paramsData)
+        let targetID = targetIDForRootEvent(method: method, paramsData: parsed.paramsData)
         let sourceTargetID = sourceTargetIDForRootEvent(method: method, targetID: targetID)
         let destroyedCurrentMainPageTarget = method == "Target.targetDestroyed"
             && targetID != nil
@@ -600,20 +567,12 @@ package actor TransportSession {
             deliveredTargetIsExact: false,
             paramsData: parsed.paramsData
         )
-        let pendingStyleSheetAddedEvents: [ResolvedStyleSheetAddedEvent]
-        do {
-            pendingStyleSheetAddedEvents = try updateRegistryFromRootEvent(
-                method: method,
-                targetID: targetID,
-                sourceTargetID: sourceTargetID,
-                paramsData: parsed.paramsData
-            )
-        } catch {
-            transportLogger.fault(
-                "Skipped invalid Target.targetCreated: \(String(describing: error), privacy: .public)"
-            )
-            return
-        }
+        let pendingStyleSheetAddedEvents = updateRegistryFromRootEvent(
+            method: method,
+            targetID: targetID,
+            sourceTargetID: sourceTargetID,
+            paramsData: parsed.paramsData
+        )
         recordPageNavigationNetworkOrigin(
             method: method,
             targetID: pageBindingTargetID,
@@ -629,9 +588,8 @@ package actor TransportSession {
             targetID: targetID,
             sourceTargetID: sourceTargetID,
             pageBindingTargetID: pageBindingTargetID,
-            networkPageMembership: isLatestRootNetworkEvent ? .currentPage : nil,
-            rootPageBelongedToCurrentPage: protocolProfile.pageTopologyMayArriveAtRoot
-                && domain == .page ? true : nil,
+            networkPageMembership: domain == .network ? .currentPage : nil,
+            rootPageBelongedToCurrentPage: domain == .page ? true : nil,
             paramsData: parsed.paramsData,
             destroyedCurrentMainPageTarget: destroyedCurrentMainPageTarget,
             destroyedProvisionalTargetInCurrentPageHierarchy: destroyedProvisionalTargetInCurrentPageHierarchy,
@@ -734,13 +692,13 @@ package actor TransportSession {
         targetID: ProtocolTarget.ID?,
         sourceTargetID: ProtocolTarget.ID?,
         paramsData: Data
-    ) throws -> [ResolvedStyleSheetAddedEvent] {
+    ) -> [ResolvedStyleSheetAddedEvent] {
         switch method {
         case "Target.targetCreated":
             guard let params = try? TransportMessageParser.decode(TargetCreatedParams.self, from: paramsData) else {
                 return []
             }
-            return applyTargetCreated(try record(for: params.targetInfo))
+            return applyTargetCreated(record(for: params.targetInfo))
         case "Target.targetDestroyed":
             guard let params = try? TransportMessageParser.decode(TargetDestroyedParams.self, from: paramsData) else {
                 return []
@@ -753,9 +711,6 @@ package actor TransportSession {
             }
             return applyTargetCommitted(oldTargetID: params.oldTargetId, newTargetID: params.newTargetId)
         case "Page.frameNavigated", "Page.frameDetached":
-            guard protocolProfile.pageTopologyMayArriveAtRoot else {
-                return []
-            }
             updateRegistryFromTargetEvent(
                 method: method,
                 targetID: targetID,
@@ -858,17 +813,12 @@ package actor TransportSession {
         resolvePendingStyleSheets(for: targetRegistry.recordTargetCreated(record))
     }
 
-    private func record(for targetInfo: TargetInfoPayload) throws -> ProtocolTarget.Record {
+    private func record(for targetInfo: TargetInfoPayload) -> ProtocolTarget.Record {
         let kind = ProtocolTarget.Kind(protocolType: targetInfo.type)
-        let frameID = try protocolProfile.semanticFrameID(
-            for: targetInfo.targetId,
-            targetKind: kind
-        )
         return ProtocolTarget.Record(
             id: targetInfo.targetId,
             kind: kind,
-            frameID: frameID,
-            capabilities: protocolProfile.capabilities(for: kind),
+            frameID: kind == .frame ? targetInfo.targetId.processQualifiedFrameID : nil,
             isProvisional: targetInfo.isProvisional ?? false,
             isPaused: targetInfo.isPaused ?? false
         )
@@ -950,8 +900,7 @@ package actor TransportSession {
             }
             return targetRegistry.currentMainPageTargetID
         case "Page.frameNavigated":
-            guard protocolProfile.pageTopologyMayArriveAtRoot,
-                  let params = try? TransportMessageParser.decode(
+            guard let params = try? TransportMessageParser.decode(
                     PageFrameNavigatedParams.self,
                     from: paramsData
                   ) else {
@@ -966,8 +915,7 @@ package actor TransportSession {
             }
             return targetRegistry.currentMainPageTargetID
         case "Page.frameDetached":
-            guard protocolProfile.pageTopologyMayArriveAtRoot,
-                  let params = try? TransportMessageParser.decode(
+            guard let params = try? TransportMessageParser.decode(
                     PageFrameDetachedParams.self,
                     from: paramsData
                   ) else {

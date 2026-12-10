@@ -275,7 +275,6 @@ package extension TransportSession {
         case malformedMessage
         case missingTarget(ProtocolTarget.ID)
         case missingMainPageTarget
-        case unsupportedDomain(ProtocolDomain, targetID: ProtocolTarget.ID)
         case replyTimeout(method: String, targetID: ProtocolTarget.ID?)
         case remoteError(method: String, targetID: ProtocolTarget.ID?, message: String)
         case eventDecodingFailed(method: String, message: String)

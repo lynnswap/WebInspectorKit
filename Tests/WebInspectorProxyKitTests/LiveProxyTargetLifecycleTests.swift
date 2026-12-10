@@ -101,7 +101,6 @@ func orderedCurrentPageFeedUsesEventTimeRoutingAcrossDelayedCommitDrain() async 
     let backend = FakeTransportBackend()
     let transport = TransportSession(
         backend: backend,
-        protocolProfile: .latest,
         responseTimeout: .milliseconds(750)
     )
     let oldTargetID = ProtocolTarget.ID("page-old")
@@ -416,7 +415,6 @@ func transportBackendBindsRootSubframeNavigationToExactFrameTarget() async throw
     let backend = FakeTransportBackend()
     let transport = TransportSession(
         backend: backend,
-        protocolProfile: .latest,
         responseTimeout: .milliseconds(750)
     )
     await installPageTarget(in: transport, targetID: ProtocolTarget.ID("page-main"))
@@ -508,7 +506,6 @@ func transportBackendDeliversLatestFrameDetachUsingEventTimeAncestry() async thr
     let backend = FakeTransportBackend()
     let transport = TransportSession(
         backend: backend,
-        protocolProfile: .latest,
         responseTimeout: .milliseconds(750)
     )
     await installPageTarget(in: transport)
@@ -550,7 +547,6 @@ func transportBackendDeliversLatestRootFrameNavigationToCurrentPage() async thro
     let backend = FakeTransportBackend()
     let transport = TransportSession(
         backend: backend,
-        protocolProfile: .latest,
         responseTimeout: .milliseconds(750)
     )
     await installPageTarget(in: transport)

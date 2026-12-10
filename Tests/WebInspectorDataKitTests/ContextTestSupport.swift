@@ -382,13 +382,11 @@ func emitFinishedRequest(
 @MainActor
 func startTransportBackedContext(
     targetID: ProtocolTarget.ID,
-    documentID: String,
-    protocolProfile: WebInspectorProtocolProfile = .released26
+    documentID: String
 ) async throws -> (FakeTransportBackend, TransportSession, WebInspectorContext) {
     let backend = FakeTransportBackend()
     let transport = TransportSession(
-        backend: backend,
-        protocolProfile: protocolProfile
+        backend: backend
     )
     await installTransportPageTarget(in: transport, targetID: targetID)
     let proxy = try await WebInspectorProxy(transport: transport)

@@ -30,7 +30,6 @@ enum WebInspectorEnabledDomain: Hashable, Sendable {
         switch self {
         case .inspector:
             try await target.inspector.enable()
-            try await target.inspector.initialized()
         case .page:
             try await target.page.enable()
         case .console:

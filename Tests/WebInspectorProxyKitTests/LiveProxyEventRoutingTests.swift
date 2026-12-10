@@ -9,7 +9,6 @@ func transportBackendDoesNotDeliverFrameDocumentUpdatedToCurrentPageDOMRoute() a
     let backend = FakeTransportBackend()
     let transport = TransportSession(
         backend: backend,
-        protocolProfile: .latest,
         responseTimeout: .milliseconds(750)
     )
     await installPageTarget(in: transport)
@@ -55,7 +54,6 @@ func orderedCurrentPageFeedTreatsFrameDocumentUpdatedAsWatermarkOnly() async thr
     let backend = FakeTransportBackend()
     let transport = TransportSession(
         backend: backend,
-        protocolProfile: .latest,
         responseTimeout: .milliseconds(750)
     )
     await installPageTarget(in: transport)
@@ -96,7 +94,6 @@ func orderedCurrentPageFeedTreatsFrameDocumentUpdatedAsWatermarkOnly() async thr
 func orderedCurrentPageFeedTreatsProvisionalRootRuntimeEventAsWatermarkOnly() async throws {
     let transport = TransportSession(
         backend: FakeTransportBackend(),
-        protocolProfile: .latest,
         responseTimeout: .milliseconds(750)
     )
     await installPageTarget(in: transport)

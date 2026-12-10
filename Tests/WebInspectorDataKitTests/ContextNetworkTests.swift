@@ -528,8 +528,7 @@ func latestRootNetworkBurstIsConservedThroughDataKitInFIFOOrder() async throws {
     let targetID = ProtocolTarget.ID("page-main")
     let (_, transport, context) = try await startTransportBackedContext(
         targetID: targetID,
-        documentID: "latest-root-network-burst",
-        protocolProfile: .latest
+        documentID: "latest-root-network-burst"
     )
     let recorder = CollectionChangeRecorder(stream: context.network.requestChanges)
     defer { recorder.cancel() }

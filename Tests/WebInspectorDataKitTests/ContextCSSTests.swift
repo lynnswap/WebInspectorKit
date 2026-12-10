@@ -15,8 +15,7 @@ func transportBackedStyleSheetTextEditRoutesToFrameTargetAndMarksUndo() async th
     let styleSheetID = CSS.StyleSheet.ID("frame-sheet", scopedToTargetRawValue: frameTargetID.rawValue)
     let (backend, transport, context) = try await startTransportBackedContext(
         targetID: pageTargetID,
-        documentID: "1",
-        protocolProfile: .latest
+        documentID: "1"
     )
     let startupMessageCount = await backend.sentTargetMessages().count
 

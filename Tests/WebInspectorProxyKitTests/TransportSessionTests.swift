@@ -214,36 +214,10 @@ func targetCommandUsesNestedReplyKey() async throws {
 }
 
 @Test
-func unsupportedTargetDomainFailsBeforeWireSend() async {
-    let backend = FakeTransportBackend()
-    let session = TransportSession(
-        backend: backend,
-        protocolProfile: .released26,
-        responseTimeout: testResponseTimeout
-    )
-    await session.receiveRootMessage(
-        #"{"method":"Target.targetCreated","params":{"targetInfo":{"targetId":"frame-target","type":"frame","isProvisional":false,"isPaused":false}}}"#
-    )
-
-    await #expect(throws: TransportSession.Error.unsupportedDomain(
-        .dom,
-        targetID: ProtocolTarget.ID("frame-target")
-    )) {
-        try await session.send(ProtocolCommand(
-            domain: .dom,
-            method: "DOM.getDocument",
-            routing: .target(ProtocolTarget.ID("frame-target"))
-        ))
-    }
-    #expect(await backend.sentTargetMessages().isEmpty)
-}
-
-@Test
 func supportedLatestFrameDomainSendsToCanonicalFrameTarget() async throws {
     let backend = FakeTransportBackend()
     let session = TransportSession(
         backend: backend,
-        protocolProfile: .latest,
         responseTimeout: testResponseTimeout
     )
     let frameTargetID = ProtocolTarget.ID("frame-42-7")
@@ -273,7 +247,6 @@ func destroyingFramePreservesItsInFlightRootRoutedNetworkReply() async throws {
     let backend = FakeTransportBackend()
     let session = TransportSession(
         backend: backend,
-        protocolProfile: .latest,
         responseTimeout: testResponseTimeout
     )
     let frameTargetID = ProtocolTarget.ID("frame-42-7")
@@ -311,7 +284,6 @@ func destroyedLatestFrameCanStillUseTheRootNetworkAgent() async throws {
     let backend = FakeTransportBackend()
     let session = TransportSession(
         backend: backend,
-        protocolProfile: .latest,
         responseTimeout: testResponseTimeout
     )
     let frameTargetID = ProtocolTarget.ID("frame-42-7")
@@ -347,8 +319,7 @@ func destroyedLatestFrameCanStillUseTheRootNetworkAgent() async throws {
 @Test
 func latestRootNetworkLifecycleUsesTheInspectedPageOwner() async throws {
     let session = TransportSession(
-        backend: FakeTransportBackend(),
-        protocolProfile: .latest
+        backend: FakeTransportBackend()
     )
     await session.receiveRootMessage(
         #"{"method":"Target.targetCreated","params":{"targetInfo":{"targetId":"page-main","type":"page","isProvisional":false,"isPaused":false}}}"#
@@ -387,8 +358,7 @@ func latestRootNetworkLifecycleUsesTheInspectedPageOwner() async throws {
 @Test
 func latestRootNetworkEmitsBeforeFrameOwnerArrivesWithoutReplaying() async throws {
     let session = TransportSession(
-        backend: FakeTransportBackend(),
-        protocolProfile: .latest
+        backend: FakeTransportBackend()
     )
     await session.receiveRootMessage(
         #"{"method":"Target.targetCreated","params":{"targetInfo":{"targetId":"page-main","type":"page","isProvisional":false,"isPaused":false}}}"#
@@ -443,8 +413,7 @@ func latestRootNetworkEmitsBeforeFrameOwnerArrivesWithoutReplaying() async throw
 @Test
 func latestRootNetworkPreservesFastTerminalLifecycleWithoutTopology() async throws {
     let session = TransportSession(
-        backend: FakeTransportBackend(),
-        protocolProfile: .latest
+        backend: FakeTransportBackend()
     )
     await session.receiveRootMessage(
         #"{"method":"Target.targetCreated","params":{"targetInfo":{"targetId":"page-main","type":"page","isProvisional":false,"isPaused":false}}}"#
@@ -507,8 +476,7 @@ func latestRootNetworkPreservesFastTerminalLifecycleWithoutTopology() async thro
 @Test
 func latestRootNetworkPreservesLifecycleAfterFrameDetaches() async throws {
     let session = TransportSession(
-        backend: FakeTransportBackend(),
-        protocolProfile: .latest
+        backend: FakeTransportBackend()
     )
     await session.receiveRootMessage(
         #"{"method":"Target.targetCreated","params":{"targetInfo":{"targetId":"page-main","type":"page","isProvisional":false,"isPaused":false}}}"#
@@ -552,8 +520,7 @@ func latestRootNetworkPreservesLifecycleAfterFrameDetaches() async throws {
 @Test
 func latestRootNetworkIgnoresDestroyedFrameMetadataUntilTerminal() async throws {
     let session = TransportSession(
-        backend: FakeTransportBackend(),
-        protocolProfile: .latest
+        backend: FakeTransportBackend()
     )
     await session.receiveRootMessage(
         #"{"method":"Target.targetCreated","params":{"targetInfo":{"targetId":"page-main","type":"page","isProvisional":false,"isPaused":false}}}"#
@@ -597,8 +564,7 @@ func latestRootNetworkIgnoresDestroyedFrameMetadataUntilTerminal() async throws 
 @Test
 func latestRootNetworkLifecycleRetargetsCurrentPageWithoutChangingItsScope() async throws {
     let session = TransportSession(
-        backend: FakeTransportBackend(),
-        protocolProfile: .latest
+        backend: FakeTransportBackend()
     )
     let oldTargetID = ProtocolTarget.ID("page-old")
     let newTargetID = ProtocolTarget.ID("page-new")
@@ -639,8 +605,7 @@ func latestRootNetworkLifecycleRetargetsCurrentPageWithoutChangingItsScope() asy
 @Test
 func latestRootNetworkTreatsProvisionalProcessMetadataAsCurrentPage() async throws {
     let session = TransportSession(
-        backend: FakeTransportBackend(),
-        protocolProfile: .latest
+        backend: FakeTransportBackend()
     )
     await session.receiveRootMessage(
         #"{"method":"Target.targetCreated","params":{"targetInfo":{"targetId":"page-old","type":"page","isProvisional":false,"isPaused":false}}}"#
@@ -669,8 +634,7 @@ func latestRootNetworkTreatsProvisionalProcessMetadataAsCurrentPage() async thro
 @Test
 func latestRootNetworkRedirectRemainsUnscopedAcrossFrameCommit() async throws {
     let session = TransportSession(
-        backend: FakeTransportBackend(),
-        protocolProfile: .latest
+        backend: FakeTransportBackend()
     )
     await session.receiveRootMessage(
         #"{"method":"Target.targetCreated","params":{"targetInfo":{"targetId":"page-main","type":"page","isProvisional":false,"isPaused":false}}}"#
@@ -714,7 +678,6 @@ func currentPageRoutingChecksResolvedPageAndSendsToItsTarget() async throws {
     let backend = FakeTransportBackend()
     let session = TransportSession(
         backend: backend,
-        protocolProfile: .released26,
         responseTimeout: testResponseTimeout
     )
     let pageTargetID = ProtocolTarget.ID("page-main")
@@ -833,18 +796,12 @@ func pageNavigationPreservesAFrameTargetsMappingForThePreviousFrame() throws {
 @Test
 func releasedPageTopologyIsOwnedByTargetWrappedEvents() async throws {
     let session = TransportSession(
-        backend: FakeTransportBackend(),
-        protocolProfile: .released26
+        backend: FakeTransportBackend()
     )
     let pageTargetID = ProtocolTarget.ID("page-main")
     await session.receiveRootMessage(
         #"{"method":"Target.targetCreated","params":{"targetInfo":{"targetId":"page-main","type":"page","isProvisional":false,"isPaused":false}}}"#
     )
-
-    await session.receiveRootMessage(
-        #"{"method":"Page.frameNavigated","params":{"frame":{"id":"root-frame"}}}"#
-    )
-    #expect(await session.snapshot().targetsByID[pageTargetID]?.frameID == nil)
 
     await receiveTargetDispatch(
         session,
@@ -860,8 +817,7 @@ func releasedPageTopologyIsOwnedByTargetWrappedEvents() async throws {
 @Test
 func latestSiteIsolationPageTopologyMayArriveAtRoot() async throws {
     let session = TransportSession(
-        backend: FakeTransportBackend(),
-        protocolProfile: .latest
+        backend: FakeTransportBackend()
     )
     let pageTargetID = ProtocolTarget.ID("page-main")
     await session.receiveRootMessage(
@@ -881,8 +837,7 @@ func latestSiteIsolationPageTopologyMayArriveAtRoot() async throws {
 @Test
 func latestRootPageTopologyStaysWithCurrentPageWhileProvisionalTargetExists() async throws {
     let session = TransportSession(
-        backend: FakeTransportBackend(),
-        protocolProfile: .latest
+        backend: FakeTransportBackend()
     )
     let currentPageTargetID = ProtocolTarget.ID("page-current")
     let provisionalPageTargetID = ProtocolTarget.ID("page-provisional")
@@ -914,8 +869,7 @@ func latestRootPageTopologyStaysWithCurrentPageWhileProvisionalTargetExists() as
 @Test
 func latestRootPageTopologyWithoutACurrentPageOwnerIsNotInvented() async {
     let session = TransportSession(
-        backend: FakeTransportBackend(),
-        protocolProfile: .latest
+        backend: FakeTransportBackend()
     )
 
     await session.receiveRootMessage(
@@ -930,8 +884,7 @@ func latestRootPageTopologyWithoutACurrentPageOwnerIsNotInvented() async {
 @Test
 func latestRootSubframeTopologyUsesItsExactFrameTarget() async throws {
     let session = TransportSession(
-        backend: FakeTransportBackend(),
-        protocolProfile: .latest
+        backend: FakeTransportBackend()
     )
     let frameTargetID = ProtocolTarget.ID("frame-42-7")
     let frameID = ProtocolFrame.ID("frame-7.42")
@@ -962,8 +915,7 @@ func latestRootSubframeTopologyUsesItsExactFrameTarget() async throws {
 @Test
 func unresolvedLatestRootSubframeKeepsTopologyWithoutInventingAnOwner() async throws {
     let session = TransportSession(
-        backend: FakeTransportBackend(),
-        protocolProfile: .latest
+        backend: FakeTransportBackend()
     )
     let frameTargetID = ProtocolTarget.ID("frame-42-7")
     let parentFrameID = ProtocolFrame.ID("frame-7.1")
@@ -988,28 +940,6 @@ func unresolvedLatestRootSubframeKeepsTopologyWithoutInventingAnOwner() async th
         await session.snapshot().targetsByID[frameTargetID]?.parentFrameID
             == parentFrameID
     )
-}
-
-@Test
-func pageTargetDefaultsExposeCSSCapabilityEvenWithoutDomainMetadata() async throws {
-    let backend = FakeTransportBackend()
-    let session = TransportSession(backend: backend, responseTimeout: testResponseTimeout)
-    await session.receiveRootMessage(#"{"method":"Target.targetCreated","params":{"targetInfo":{"targetId":"page-main","type":"web-page","frameId":"main-frame","isProvisional":false}}}"#)
-
-    let target = try #require(await session.snapshot().targetsByID[ProtocolTarget.ID("page-main")])
-    #expect(target.kind == .page)
-    #expect(target.capabilities.contains(.css))
-}
-
-@Test
-func pageTargetDomainMetadataKeepsPageDefaultCSSCapability() async throws {
-    let backend = FakeTransportBackend()
-    let session = TransportSession(backend: backend, responseTimeout: testResponseTimeout)
-    await session.receiveRootMessage(#"{"method":"Target.targetCreated","params":{"targetInfo":{"targetId":"page-main","type":"page","frameId":"main-frame","domains":["DOM"],"isProvisional":false}}}"#)
-
-    let target = try #require(await session.snapshot().targetsByID[ProtocolTarget.ID("page-main")])
-    #expect(target.capabilities.contains(.dom))
-    #expect(target.capabilities.contains(.css))
 }
 
 @Test
@@ -1095,7 +1025,6 @@ func currentPageProcessTerminationRetiresTargetsAndPendingReplies() async throws
     let backend = FakeTransportBackend()
     let session = TransportSession(
         backend: backend,
-        protocolProfile: .latest,
         responseTimeout: nil
     )
     let pageTargetID = ProtocolTarget.ID("page-main")
@@ -1190,7 +1119,6 @@ func processTerminationClearsRemainingTargetsAfterPageTargetWasDestroyed() async
     let backend = FakeTransportBackend()
     let session = TransportSession(
         backend: backend,
-        protocolProfile: .latest,
         responseTimeout: nil
     )
     let frameTargetID = ProtocolTarget.ID("frame-42-7")
@@ -2133,7 +2061,7 @@ func domainStreamsReceiveIndependentTargetEventsInOrder() async throws {
 @Test
 func rootCSSStyleSheetEventsResolveFrameTargetFromFrameIDAndStyleSheetOwnership() async throws {
     let backend = FakeTransportBackend()
-    let session = TransportSession(backend: backend, protocolProfile: .latest)
+    let session = TransportSession(backend: backend)
     let cssStream = await session.events(for: .css)
     let cssEvents = ProtocolEventRecorder(stream: cssStream)
 
@@ -2157,7 +2085,7 @@ func rootCSSStyleSheetEventsResolveFrameTargetFromFrameIDAndStyleSheetOwnership(
 @Test
 func rootCSSStyleSheetAddedBeforeFrameTargetDoesNotPinSheetToPage() async throws {
     let backend = FakeTransportBackend()
-    let session = TransportSession(backend: backend, protocolProfile: .latest)
+    let session = TransportSession(backend: backend)
     let cssStream = await session.events(for: .css)
     let cssEvents = ProtocolEventRecorder(stream: cssStream)
 
@@ -2178,7 +2106,7 @@ func rootCSSStyleSheetAddedBeforeFrameTargetDoesNotPinSheetToPage() async throws
 @Test
 func rootCSSStyleSheetAddedBeforeProvisionalFrameTargetReplaysAfterCommit() async throws {
     let backend = FakeTransportBackend()
-    let session = TransportSession(backend: backend, protocolProfile: .latest)
+    let session = TransportSession(backend: backend)
     let cssStream = await session.events(for: .css)
     let cssEvents = ProtocolEventRecorder(stream: cssStream)
 
