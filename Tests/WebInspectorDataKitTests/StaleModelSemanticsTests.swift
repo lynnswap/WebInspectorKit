@@ -127,7 +127,8 @@ func staleAndForeignDOMNodesNeverRebindToSameIDReplacement() async throws {
 @MainActor
 @Test
 func staleAndForeignRuntimeContextsPreserveTheCurrentSelection() async throws {
-    let context = WebInspectorContext.preview()
+    let runtime = try await WebInspectorProxyTestRuntime.start()
+    let (_, context) = try await startContext(runtime: runtime)
     let foreignContext = WebInspectorContext.preview()
     let sharedID = Runtime.ExecutionContext.ID("same-runtime-id")
     context.apply(
