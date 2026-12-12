@@ -38,9 +38,13 @@ final class RuntimeModelStore {
 
     private var contextsByID: [RuntimeContext.ID: RuntimeContext] = [:]
     private var orderedContextIDs: [RuntimeContext.ID] = []
-    private var objectsByID: [RuntimeObject.ID: RuntimeObject] = [:]
-    private var objectIDsByProxyID: [Runtime.RemoteObject.ID: RuntimeObject.ID] = [:]
-    private var objectOwnersByID: [RuntimeObject.ID: Set<ObjectOwner>] = [:]
+
+    private struct ObjectRegistration {
+        let object: RuntimeObject
+        var owners: Set<ObjectOwner>
+    }
+
+    private var registrations: [RuntimeObject.ID: ObjectRegistration] = [:]
     private var nextObjectOrdinal = 0
     private var targetRevisionsByID: [WebInspectorTarget.ID: UInt64] = [:]
 
@@ -109,7 +113,7 @@ final class RuntimeModelStore {
             }
         }
         if let object {
-            guard objectsByID[object.id] === object,
+            guard registrations[object.id]?.object === object,
                   object.authority == authority else {
                 throw Self.staleResultError
             }
@@ -167,7 +171,7 @@ final class RuntimeModelStore {
     /// Removes every execution context and remote object.
     func clearExecutionContexts(page: WebInspectorTarget?) {
         let targetIDs = Set(contextsByID.values.map { $0.authority.targetID })
-            .union(objectsByID.values.map { $0.authority.targetID })
+            .union(registrations.values.map { $0.object.authority.targetID })
             .union(page.map { [$0.id] } ?? [])
         for targetID in targetIDs {
             advanceTargetRevision(for: targetID)
@@ -293,11 +297,11 @@ final class RuntimeModelStore {
     // MARK: - Remote objects
 
     func object(for id: RuntimeObject.ID) -> RuntimeObject? {
-        objectsByID[id]
+        registrations[id]?.object
     }
 
     func isRegistered(_ object: RuntimeObject) -> Bool {
-        objectsByID[object.id] === object
+        registrations[object.id]?.object === object
     }
 
     /// Registers `payload`, or updates the registered object that shares its
@@ -307,102 +311,68 @@ final class RuntimeModelStore {
         owner: ObjectOwner,
         authority: RuntimeObject.Authority
     ) -> RuntimeObject {
-        if let proxyID = payload.id,
-           let id = objectIDsByProxyID[proxyID],
-           let object = objectsByID[id] {
-            if let mergedAuthority = object.authority.merging(authority) {
-                object.update(from: payload)
-                object.authority = mergedAuthority
-                objectOwnersByID[id, default: []].insert(owner)
-                return object
-            }
-            removeObject(id: id, object: object)
-        }
-
         let id: RuntimeObject.ID
         if let proxyID = payload.id {
             id = RuntimeObject.ID(remote: proxyID)
-            objectIDsByProxyID[proxyID] = id
+            if let object = registrations[id]?.object {
+                if let mergedAuthority = object.authority.merging(authority) {
+                    object.update(from: payload)
+                    object.authority = mergedAuthority
+                    registrations[id]?.owners.insert(owner)
+                    return object
+                }
+                removeObject(id: id)
+            }
         } else {
             id = RuntimeObject.ID(synthetic: nextObjectOrdinal)
             nextObjectOrdinal += 1
         }
 
-        let object = RuntimeObject(
-            id: id,
-            remoteObject: payload,
-            authority: authority
-        )
-        objectsByID[id] = object
-        objectOwnersByID[id] = [owner]
+        let object = RuntimeObject(id: id, remoteObject: payload, authority: authority)
+        registrations[id] = ObjectRegistration(object: object, owners: [owner])
         return object
     }
 
     /// Drops `owner` from every object and removes objects left without one.
     func unregisterObjects(owner: ObjectOwner) {
-        for (id, owners) in objectOwnersByID.map({ ($0.key, $0.value) }) {
-            var remainingOwners = owners
-            remainingOwners.remove(owner)
-            guard remainingOwners.isEmpty else {
-                objectOwnersByID[id] = remainingOwners
-                continue
-            }
-            objectOwnersByID.removeValue(forKey: id)
-            if let object = objectsByID[id] {
-                removeObject(id: id, object: object)
-            }
+        let objects = registrations.values.compactMap { $0.owners.contains(owner) ? $0.object : nil }
+        for object in objects {
+            unregisterObject(object, owner: owner)
         }
     }
 
     func unregisterObject(_ object: RuntimeObject, owner: ObjectOwner) {
-        guard var owners = objectOwnersByID[object.id] else {
-            return
+        guard isRegistered(object) else { return }
+        registrations[object.id]?.owners.remove(owner)
+        if registrations[object.id]?.owners.isEmpty == true {
+            removeObject(id: object.id)
         }
-        owners.remove(owner)
-        guard owners.isEmpty else {
-            objectOwnersByID[object.id] = owners
-            return
-        }
-        objectOwnersByID.removeValue(forKey: object.id)
-        removeObject(id: object.id, object: object)
     }
 
     isolated deinit {
-        // An object that outlives the store has no command route left.
-        for object in objectsByID.values {
-            object.invalidateRemoteHandle()
-        }
+        removeAllObjects()
     }
 
     private func removeAllObjects() {
-        let objects = objectsByID
-        for (id, object) in objects {
-            removeObject(id: id, object: object)
+        for registration in registrations.values {
+            registration.object.invalidateRemoteHandle()
         }
-        objectIDsByProxyID = [:]
-        objectOwnersByID = [:]
+        registrations.removeAll()
         nextObjectOrdinal = 0
     }
 
     private func removeObjects(
         where shouldRemove: (RuntimeObject.Authority) -> Bool
     ) {
-        let removedObjects = objectsByID.compactMap { id, object in
-            shouldRemove(object.authority) ? (id, object) : nil
+        let ids = registrations.compactMap { id, registration in
+            shouldRemove(registration.object.authority) ? id : nil
         }
-        for (id, object) in removedObjects {
-            removeObject(id: id, object: object)
+        for id in ids {
+            removeObject(id: id)
         }
     }
 
-    private func removeObject(id: RuntimeObject.ID, object: RuntimeObject) {
-        let proxyID = object.proxyID
-        objectsByID[id] = nil
-        objectOwnersByID[id] = nil
-        object.invalidateRemoteHandle()
-        if let proxyID,
-           objectIDsByProxyID[proxyID] == id {
-            objectIDsByProxyID.removeValue(forKey: proxyID)
-        }
+    private func removeObject(id: RuntimeObject.ID) {
+        registrations.removeValue(forKey: id)?.object.invalidateRemoteHandle()
     }
 }

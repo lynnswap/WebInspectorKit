@@ -60,10 +60,10 @@ final class ProtocolDOMNodePayload: Decodable {
         pseudoElements = try container.decodeIfPresent([ProtocolDOMNodePayload].self, forKey: .pseudoElements)
     }
 
-    func proxyNode() throws -> DOM.Node {
-        let pseudoElements = try (pseudoElements ?? []).map { try $0.proxyNode() }
+    func proxyNode(targetScope: String? = nil) throws -> DOM.Node {
+        let pseudoElements = try (pseudoElements ?? []).map { try $0.proxyNode(targetScope: targetScope) }
         return DOM.Node(
-            id: DOM.Node.ID(nodeId),
+            id: DOM.Node.ID(nodeId, scopedToTargetRawValue: targetScope),
             nodeType: nodeType,
             nodeName: nodeName,
             localName: localName,
@@ -74,10 +74,10 @@ final class ProtocolDOMNodePayload: Decodable {
             attributes: try attributeDictionary(),
             attributeList: try attributeList(),
             childNodeCount: childNodeCount ?? 0,
-            children: try children?.map { try $0.proxyNode() },
-            contentDocument: try contentDocument?.proxyNode(),
-            shadowRoots: try (shadowRoots ?? []).map { try $0.proxyNode() },
-            templateContent: try templateContent?.proxyNode(),
+            children: try children?.map { try $0.proxyNode(targetScope: targetScope) },
+            contentDocument: try contentDocument?.proxyNode(targetScope: targetScope),
+            shadowRoots: try (shadowRoots ?? []).map { try $0.proxyNode(targetScope: targetScope) },
+            templateContent: try templateContent?.proxyNode(targetScope: targetScope),
             beforePseudoElement: pseudoElements.first { $0.pseudoType?.isBefore == true },
             otherPseudoElements: pseudoElements.filter { $0.pseudoType?.isBefore != true && $0.pseudoType?.isAfter != true },
             afterPseudoElement: pseudoElements.first { $0.pseudoType?.isAfter == true },
