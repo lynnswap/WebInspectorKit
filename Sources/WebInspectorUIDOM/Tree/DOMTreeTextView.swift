@@ -43,9 +43,7 @@ final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegat
     private let menuModel: DOMTreeMenuModel
     private var treeTransactionTask: Task<Void, Never>?
     private let textDocument = DOMTreeTextDocument()
-    private let textContentView = DOMTreeTextContentView()
-    private lazy var viewportLayoutDelegate = DOMTreeTextViewportLayoutDelegate(textView: self)
-    private lazy var viewportLayoutCoordinator = DOMTreeTextView.ViewportLayoutCoordinator(textContentView: textContentView)
+    private(set) lazy var textContentView = WebInspectorTextViewport(textLayout: textDocument.layout, textInsets: Self.textInsets)
     private lazy var findCoordinator = DOMTreeTextView.FindCoordinator(textView: self)
     private lazy var textSelectionInteraction: UITextInteraction = {
         let interaction = UITextInteraction(for: .nonEditable)
@@ -73,12 +71,10 @@ final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegat
     private var pageHighlightOperation: PageHighlightOperation?
     private var pageHighlightIntent: PageHighlightIntent?
     private var requestedChildNodeIDs: Set<DOMNode.ID> = []
-    private let findDecorationState = DOMTreeTextView.FindDecorationState()
-    private var hoverRowRects: [CGRect] = []
+#if DEBUG
     private var selectedRowRects: [CGRect] = []
-    private var multiSelectedRowRects: [CGRect] = []
+#endif
     private var measuredTextWidth: CGFloat = 0
-    private var lastBoundsSize: CGSize = .zero
     private var lastRenderedDocumentRootID: DOMNode.ID?
     private var lastRoutedTreeRevision: UInt64?
     private var pendingDOMTreeRenderInvalidation: DOMTreeRenderInvalidation?
@@ -113,15 +109,15 @@ final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegat
 #endif
 
     private var textContentStorage: NSTextContentStorage {
-        textDocument.textContentStorage
+        textDocument.layout.contentStorage
     }
 
     private var layoutManager: NSTextLayoutManager {
-        textDocument.layoutManager
+        textDocument.layout.layoutManager
     }
 
     private var textContainer: NSTextContainer {
-        textDocument.textContainer
+        textDocument.layout.textContainer
     }
 
     var documentTextForFind: String {
@@ -300,50 +296,9 @@ final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegat
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        guard lastBoundsSize != bounds.size || textContentView.frame.isEmpty else {
-            layoutManager.textViewportLayoutController.layoutViewport()
-            revealPendingSelectedNodeIfPossible()
-            return
-        }
-        lastBoundsSize = bounds.size
         updateTextLayoutGeometry()
         layoutManager.textViewportLayoutController.layoutViewport()
         revealPendingSelectedNodeIfPossible()
-    }
-
-    func viewportBounds(for textViewportLayoutController: NSTextViewportLayoutController) -> CGRect {
-        let scrollInsets = adjustedContentInset
-        return CGRect(
-            x: bounds.origin.x - scrollInsets.left - Self.textInsets.left,
-            y: bounds.origin.y - scrollInsets.top - Self.textInsets.top,
-            width: bounds.width + scrollInsets.left + scrollInsets.right + Self.textInsets.left + Self.textInsets.right,
-            height: bounds.height + scrollInsets.top + scrollInsets.bottom + Self.textInsets.top + Self.textInsets.bottom
-        )
-    }
-
-    func textViewportLayoutControllerWillLayout(_ textViewportLayoutController: NSTextViewportLayoutController) {
-        viewportLayoutCoordinator.prepareForLayout()
-    }
-
-    func textViewportLayoutController(
-        _ textViewportLayoutController: NSTextViewportLayoutController,
-        configureRenderingSurfaceFor textLayoutFragment: NSTextLayoutFragment
-    ) {
-        viewportLayoutCoordinator.configureRenderingSurface(
-            for: textLayoutFragment,
-            visibleTextRect: visibleTextRect(),
-            configureHighlights: { [unowned self] fragmentView, surfaceFrame in
-                configureHighlights(for: fragmentView, surfaceFrame: surfaceFrame)
-            },
-            configureRowBackgrounds: { [unowned self] fragmentView, surfaceFrame in
-                configureRowBackgrounds(for: fragmentView, surfaceFrame: surfaceFrame)
-            }
-        )
-    }
-
-    func textViewportLayoutControllerDidLayout(_ textViewportLayoutController: NSTextViewportLayoutController) {
-        viewportLayoutCoordinator.finishLayout()
-        updateTextLayoutGeometry()
     }
 
     @objc private func showFindNavigator() {
@@ -451,7 +406,7 @@ final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegat
     }
 
     func scrollRangeToVisible(_ range: NSRange) {
-        guard let textRange = textRange(for: range) else {
+        guard let textRange = textDocument.layout.textRange(for: range) else {
             return
         }
 
@@ -473,32 +428,6 @@ final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegat
             .offsetBy(dx: Self.textInsets.left, dy: Self.textInsets.top)
             .insetBy(dx: -24, dy: -12)
         scrollRectToVisible(visibleRect, animated: true)
-    }
-
-    func decorateFindTextRange(_ range: NSRange, style: UITextSearchFoundTextStyle) {
-        let clampedRange = clampedTextRange(range)
-        applyFindDecorationInvalidation(
-            findDecorationState.decorate(clampedRange, style: style)
-        )
-    }
-
-    func clearFindDecorations() {
-        applyFindDecorationInvalidation(findDecorationState.clear())
-    }
-
-    func beginFindDecorationBatch() {
-        findDecorationState.beginBatch()
-    }
-
-    func endFindDecorationBatch() {
-        applyFindDecorationInvalidation(findDecorationState.endBatch())
-    }
-
-    private func applyFindDecorationInvalidation(_ ranges: [NSRange]) {
-        guard !ranges.isEmpty else {
-            return
-        }
-        updateFindHighlightFragmentViews()
     }
 
     func clampedTextRange(_ range: NSRange) -> NSRange {
@@ -554,7 +483,11 @@ final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegat
         showsHorizontalScrollIndicator = true
         keyboardDismissMode = .onDrag
 
-        layoutManager.textViewportLayoutController.delegate = viewportLayoutDelegate
+        let theme = HighlightTheme.webInspector
+        textContentView.findColors = (theme.findBackground, theme.currentFindBackground)
+        textContentView.backgroundColors = { [weak self] fragment in
+            self?.rowBackgroundColors(for: fragment) ?? []
+        }
 
         addSubview(textContentView)
     }
@@ -934,7 +867,7 @@ final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegat
         pruneChildRequestState()
         requestChildrenForOpenRowsIfNeeded()
 
-        clearFindDecorations()
+        textContentView.clearFindDecorations()
         findCoordinator.invalidateResultsAfterTextChange()
         updateTextLayoutGeometry()
         updateContentDecorations()
@@ -959,9 +892,9 @@ final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegat
         expansionState.removeAll()
         hoveredNodeID = nil
         requestedChildNodeIDs.removeAll(keepingCapacity: true)
-        hoverRowRects.removeAll(keepingCapacity: true)
+#if DEBUG
         selectedRowRects.removeAll(keepingCapacity: true)
-        multiSelectedRowRects.removeAll(keepingCapacity: true)
+#endif
         selectionRevealState.reset()
         multiSelection.reset()
         dismissDOMMenuAnchor()
@@ -1188,7 +1121,7 @@ final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegat
         guard location.y >= 0 else {
             return nil
         }
-        layoutManager.ensureLayout(for: visibleTextRect(horizontalPadding: 0))
+        layoutManager.ensureLayout(for: textContentView.visibleTextRect())
         if let layoutFragment = layoutManager.textLayoutFragment(for: location),
            layoutFragment.layoutFragmentFrame.minY <= location.y,
            location.y < layoutFragment.layoutFragmentFrame.maxY,
@@ -1530,7 +1463,7 @@ final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegat
 
     private func reapplyTextAttributes() {
         replaceRowDocument(rowIndex)
-        setNeedsDisplayForVisibleTextFragments()
+        textContentView.invalidateFragments()
     }
 
     private func replaceRowDocument(_ index: DOMTreeRowIndex) {
@@ -1560,7 +1493,7 @@ final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegat
             performanceCounters.rowSpanDisplayInvalidationCallCount += 1
 #endif
             let rect = modelContentRowRect(for: first).union(modelContentRowRect(for: last))
-            invalidateTextFragmentViews(intersecting: rect.insetBy(dx: -2, dy: -2))
+            textContentView.invalidateFragments(in: rect.insetBy(dx: -2, dy: -2))
         }
     }
 
@@ -1728,7 +1661,7 @@ final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegat
 #if DEBUG
         performanceCounters.resetTextFragmentViewsCallCount += 1
 #endif
-        viewportLayoutCoordinator.resetFragmentViews()
+        textContentView.resetFragmentViews()
     }
 
     private func invalidateTextLayout() {
@@ -1738,72 +1671,11 @@ final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegat
 
     private func invalidateTextLayout(for range: NSRange) {
         guard range.length > 0,
-              let textRange = textRange(for: range) else {
+              let textRange = textDocument.layout.textRange(for: range) else {
             return
         }
         layoutManager.invalidateLayout(for: textRange)
         layoutManager.textSelectionNavigation.flushLayoutCache()
-    }
-
-    private func configureHighlights(
-        for fragmentView: DOMTreeTextLayoutFragmentView,
-        surfaceFrame: CGRect
-    ) {
-        let foundRects: [CGRect]
-        let highlightedRects: [CGRect]
-        if findDecorationState.isEmpty {
-            foundRects = []
-            highlightedRects = []
-        } else {
-            let fragmentRange = textDocument.nsRange(for: fragmentView.layoutFragment)
-            let matches = findDecorationState.intersections(in: fragmentRange)
-            foundRects = textRects(in: surfaceFrame, ranges: matches.found)
-            highlightedRects = textRects(in: surfaceFrame, ranges: matches.highlighted)
-        }
-        let foundColor = foundRects.isEmpty
-            ? nil
-            : DOMTreeTextView.HighlightTheme.webInspector.findBackground.resolvedColor(with: traitCollection).cgColor
-        let highlightedColor = highlightedRects.isEmpty
-            ? nil
-            : DOMTreeTextView.HighlightTheme.webInspector.currentFindBackground.resolvedColor(with: traitCollection).cgColor
-        let foundChanged = fragmentView.findHighlightRects != foundRects
-            || !Self.optionalColorsEqual(fragmentView.findHighlightColor, foundColor)
-        let highlightedChanged = fragmentView.currentFindHighlightRects != highlightedRects
-            || !Self.optionalColorsEqual(fragmentView.currentFindHighlightColor, highlightedColor)
-
-        fragmentView.findHighlightRects = foundRects
-        fragmentView.findHighlightColor = foundColor
-        fragmentView.currentFindHighlightRects = highlightedRects
-        fragmentView.currentFindHighlightColor = highlightedColor
-        if foundChanged || highlightedChanged {
-            fragmentView.setNeedsDisplay()
-        }
-    }
-
-    private func visibleTextRect(horizontalPadding: CGFloat = 64) -> CGRect {
-        let rawRect = CGRect(
-            x: bounds.minX - textContentView.frame.minX,
-            y: bounds.minY - textContentView.frame.minY,
-            width: bounds.width,
-            height: bounds.height
-        )
-        let paddedRect = rawRect.insetBy(dx: -horizontalPadding, dy: 0)
-        let contentBounds = CGRect(origin: .zero, size: textContentView.bounds.size)
-        let intersection = paddedRect.intersection(contentBounds)
-        if !intersection.isNull, intersection.width > 0 {
-            return intersection
-        }
-        return CGRect(x: 0, y: 0, width: max(bounds.width, 1), height: max(bounds.height, 1))
-    }
-
-    private func selectedContentRowRects() -> [CGRect] {
-        guard !multiSelection.hasExplicitSelection else {
-            return []
-        }
-        guard let selectedNodeID = currentTreeSnapshot.selectedNodeID else {
-            return []
-        }
-        return rowRects(for: selectedNodeID)
     }
 
     private func selectedNodeNeedsRowReload() -> Bool {
@@ -1811,28 +1683,6 @@ final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegat
             return false
         }
         return !rowIndex.contains(nodeID: selectedNodeID)
-    }
-
-    private func multiSelectionContentRowRects() -> [CGRect] {
-        multiSelection.selectedRowsInDisplayOrder(rowIndex: rowIndex).flatMap(contentRowRects(for:))
-    }
-
-    private func hoverContentRowRects() -> [CGRect] {
-        guard let hoveredNodeID else {
-            return []
-        }
-        return rowRects(for: hoveredNodeID)
-    }
-
-    private func rowRects(for nodeID: DOMNode.ID) -> [CGRect] {
-        guard let row = rowIndex.row(for: nodeID) else {
-            return []
-        }
-        return contentRowRects(for: row)
-    }
-
-    private func contentRowRects(for row: DOMTreeRowRenderPlan) -> [CGRect] {
-        [modelContentRowRect(for: row)]
     }
 
     private func markupStartRect(for row: DOMTreeRowRenderPlan) -> CGRect? {
@@ -1860,7 +1710,7 @@ final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegat
         guard row.hasDisclosure else {
             return nil
         }
-        layoutManager.ensureLayout(for: visibleTextRect(horizontalPadding: 0))
+        layoutManager.ensureLayout(for: textContentView.visibleTextRect())
         guard let layoutFragment = layoutManager.textLayoutFragment(for: point),
               textDocument.row(for: layoutFragment)?.identity == row.identity else {
             return disclosureHitRect(for: row)
@@ -1893,155 +1743,33 @@ final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegat
         return result.isNull ? nil : result
     }
 
-    private func textRects(in layoutFragmentFrame: CGRect, ranges: [NSRange]) -> [CGRect] {
-        guard !ranges.isEmpty else {
-            return []
-        }
-
-        var rects: [CGRect] = []
-        let fragmentLocalBounds = CGRect(origin: .zero, size: layoutFragmentFrame.size)
-        for range in ranges {
-            guard let textRange = textRange(for: range) else { continue }
-            layoutManager.enumerateTextSegments(in: textRange, type: .standard, options: [.rangeNotRequired]) { _, rect, _, _ in
-                let localRect = rect.offsetBy(dx: -layoutFragmentFrame.minX, dy: -layoutFragmentFrame.minY)
-                if localRect.intersects(fragmentLocalBounds) {
-                    rects.append(localRect)
-                }
-                return true
-            }
-        }
-        return rects
-    }
-
-    private static func optionalColorsEqual(_ lhs: CGColor?, _ rhs: CGColor?) -> Bool {
-        switch (lhs, rhs) {
-        case (.none, .none):
-            return true
-        case let (.some(lhs), .some(rhs)):
-            return CFEqual(lhs, rhs)
-        default:
-            return false
-        }
-    }
-
-    private func textRange(for range: NSRange) -> NSTextRange? {
-        let clampedRange = clampedTextRange(range)
-        guard let start = textContentStorage.location(
-            textContentStorage.documentRange.location,
-            offsetBy: clampedRange.location
-        ),
-        let end = textContentStorage.location(start, offsetBy: clampedRange.length)
-        else {
-            return nil
-        }
-        return NSTextRange(location: start, end: end)
-    }
-
     private func updateDecorations() {
         updateContentDecorations()
-        updateFindHighlightFragmentViews()
+        textContentView.updateFindHighlights()
     }
 
     private func updateContentDecorations() {
 #if DEBUG
         performanceCounters.updateContentDecorationsCallCount += 1
+        selectedRowRects = selectedRowRectsForTesting()
 #endif
-        hoverRowRects = hoverContentRowRects()
-        selectedRowRects = selectedContentRowRects()
-        multiSelectedRowRects = multiSelectionContentRowRects()
-        updateRowBackgroundFragmentViews()
+        textContentView.updateBackgrounds()
     }
 
-    private func updateRowBackgroundFragmentViews() {
-        for case let fragmentView as DOMTreeTextLayoutFragmentView in textContentView.subviews {
-            configureRowBackgrounds(
-                for: fragmentView,
-                surfaceFrame: fragmentView.frame
-            )
+    private func rowBackgroundColors(for fragment: NSTextLayoutFragment) -> [CGColor] {
+        guard let row = textDocument.row(for: fragment), !row.isClosingTag else { return [] }
+        let theme = HighlightTheme.webInspector
+        var colors: [CGColor] = []
+        if row.nodeID == hoveredNodeID {
+            colors.append(theme.hoverRowBackground.resolvedColor(with: traitCollection).cgColor)
         }
-    }
-
-    private func updateFindHighlightFragmentViews() {
-        for case let fragmentView as DOMTreeTextLayoutFragmentView in textContentView.subviews {
-            configureHighlights(
-                for: fragmentView,
-                surfaceFrame: fragmentView.frame
-            )
+        if multiSelection.contains(row.nodeID) {
+            colors.append(theme.selectedRowBackground.resolvedColor(with: traitCollection).cgColor)
         }
-    }
-
-    private func configureRowBackgrounds(
-        for fragmentView: DOMTreeTextLayoutFragmentView,
-        surfaceFrame: CGRect
-    ) {
-        let fragmentRow = textDocument.row(for: fragmentView.layoutFragment)
-        let hoverRects = localRowBackgroundRects(for: fragmentRow, in: surfaceFrame, matching: hoveredNodeID)
-        let selectedRects = localRowBackgroundRects(
-            for: fragmentRow,
-            in: surfaceFrame,
-            matching: currentTreeSnapshot.selectedNodeID
-        )
-        let multiSelectedRects = localMultiSelectedRowBackgroundRects(for: fragmentRow, in: surfaceFrame)
-        let hoverColor = hoverRects.isEmpty
-            ? nil
-            : DOMTreeTextView.HighlightTheme.webInspector.hoverRowBackground.resolvedColor(with: traitCollection).cgColor
-        let selectedColor = selectedRects.isEmpty && multiSelectedRects.isEmpty
-            ? nil
-            : DOMTreeTextView.HighlightTheme.webInspector.selectedRowBackground.resolvedColor(with: traitCollection).cgColor
-        let changed = fragmentView.hoverRowRects != hoverRects
-            || !Self.optionalColorsEqual(fragmentView.hoverRowColor, hoverColor)
-            || fragmentView.selectedRowRects != selectedRects
-            || fragmentView.multiSelectedRowRects != multiSelectedRects
-            || !Self.optionalColorsEqual(fragmentView.selectedRowColor, selectedColor)
-
-        fragmentView.hoverRowRects = hoverRects
-        fragmentView.hoverRowColor = hoverColor
-        fragmentView.selectedRowRects = selectedRects
-        fragmentView.multiSelectedRowRects = multiSelectedRects
-        fragmentView.selectedRowColor = selectedColor
-        if changed {
-            fragmentView.setNeedsDisplay()
+        if row.nodeID == currentTreeSnapshot.selectedNodeID {
+            colors.append(theme.selectedRowBackground.resolvedColor(with: traitCollection).cgColor)
         }
-    }
-
-    private func localRowBackgroundRects(
-        for row: DOMTreeRowRenderPlan?,
-        in surfaceFrame: CGRect,
-        matching nodeID: DOMNode.ID?
-    ) -> [CGRect] {
-        guard let row,
-              !row.isClosingTag,
-              row.nodeID == nodeID else {
-            return []
-        }
-        return [CGRect(origin: .zero, size: surfaceFrame.size)]
-    }
-
-    private func localMultiSelectedRowBackgroundRects(
-        for row: DOMTreeRowRenderPlan?,
-        in surfaceFrame: CGRect
-    ) -> [CGRect] {
-        guard let row,
-              !row.isClosingTag,
-              multiSelection.contains(row.nodeID) else {
-            return []
-        }
-        return [CGRect(origin: .zero, size: surfaceFrame.size)]
-    }
-
-    private func setNeedsDisplayForVisibleTextFragments() {
-        for case let fragmentView as DOMTreeTextLayoutFragmentView in textContentView.subviews {
-            fragmentView.setNeedsDisplay()
-        }
-    }
-
-    private func invalidateTextFragmentViews(intersecting rect: CGRect) {
-        for case let fragmentView as DOMTreeTextLayoutFragmentView in textContentView.subviews {
-            guard fragmentView.frame.intersects(rect) else {
-                continue
-            }
-            fragmentView.setNeedsDisplay(rect.offsetBy(dx: -fragmentView.frame.minX, dy: -fragmentView.frame.minY))
-        }
+        return colors
     }
 
     private func revealPendingSelectedNodeIfPossible() {
@@ -2205,7 +1933,7 @@ extension DOMTreeTextView {
 
     func caretRect(for position: UITextPosition) -> CGRect {
         let offset = offset(from: position)
-        guard let range = textRange(for: NSRange(location: offset, length: 0)) else {
+        guard let range = textDocument.layout.textRange(for: NSRange(location: offset, length: 0)) else {
             return .zero
         }
         layoutManager.ensureLayout(for: range)
@@ -2233,7 +1961,7 @@ extension DOMTreeTextView {
     func selectionRects(for range: UITextRange) -> [UITextSelectionRect] {
         let range = clampedTextRange(nsRange(from: range))
         guard range.length > 0,
-              let textRange = textRange(for: range)
+              let textRange = textDocument.layout.textRange(for: range)
         else {
             return []
         }
@@ -2414,7 +2142,7 @@ extension DOMTreeTextView {
     }
 
     var rowFragmentSnapshotsForTesting: [RowFragmentSnapshot] {
-        layoutManager.ensureLayout(for: visibleTextRect(horizontalPadding: 0))
+        layoutManager.ensureLayout(for: textContentView.visibleTextRect())
         var snapshots: [RowFragmentSnapshot] = []
         layoutManager.enumerateTextLayoutFragments(
             from: textContentStorage.documentRange.location,
@@ -2501,8 +2229,7 @@ extension DOMTreeTextView {
     var disclosureAttachmentSnapshotsForTesting: [DisclosureAttachmentSnapshot] {
         rows.compactMap { row in
             guard row.hasDisclosure,
-                  let slotRect = disclosureHitRect(for: row),
-                  let rowRect = contentRowRects(for: row).first
+                  let slotRect = disclosureHitRect(for: row)
             else {
                 return nil
             }
@@ -2513,7 +2240,7 @@ extension DOMTreeTextView {
                 hasAttachment: hasAttachment,
                 attachmentRange: attachmentRange,
                 slotRect: slotRect,
-                rowRect: rowRect,
+                rowRect: modelContentRowRect(for: row),
                 markupStartX: markupStartRect(for: row)?.minX ?? .greatestFiniteMagnitude,
                 isOpen: row.isOpen
             )
@@ -2758,7 +2485,7 @@ extension DOMTreeTextView {
               let modelHitRect = disclosureHitRect(for: row) else {
             return nil
         }
-        layoutManager.ensureLayout(for: visibleTextRect(horizontalPadding: 0))
+        layoutManager.ensureLayout(for: textContentView.visibleTextRect())
         var hitPoint: CGPoint?
         layoutManager.enumerateTextLayoutFragments(
             from: textContentStorage.documentRange.location,
@@ -2824,7 +2551,12 @@ extension DOMTreeTextView {
     }
 
     func selectedRowRectsForTesting() -> [CGRect] {
-        selectedContentRowRects()
+        guard !multiSelection.hasExplicitSelection,
+              let selectedNodeID = currentTreeSnapshot.selectedNodeID,
+              let row = rowIndex.row(for: selectedNodeID) else {
+            return []
+        }
+        return [modelContentRowRect(for: row)]
     }
 
     var drawnSelectedRowRectsForTesting: [CGRect] {
@@ -2833,19 +2565,7 @@ extension DOMTreeTextView {
 
     func clearDrawnSelectedRowRectsForTesting() {
         selectedRowRects = []
-        updateRowBackgroundFragmentViews()
-    }
-
-    var findHighlightRectsForTesting: [CGRect] {
-        textContentView.subviews.compactMap { $0 as? DOMTreeTextLayoutFragmentView }.flatMap(\.findHighlightRects)
-    }
-
-    var currentFindHighlightRectsForTesting: [CGRect] {
-        textContentView.subviews.compactMap { $0 as? DOMTreeTextLayoutFragmentView }.flatMap(\.currentFindHighlightRects)
-    }
-
-    var fragmentSubviewCountForTesting: Int {
-        textContentView.subviews.filter { $0 is DOMTreeTextLayoutFragmentView }.count
+        textContentView.updateBackgrounds()
     }
 
     var rowHeightForTesting: CGFloat {
@@ -2865,40 +2585,6 @@ extension DOMTreeTextView {
     }
 }
 #endif // DEBUG
-
-@MainActor
-private final class DOMTreeTextViewportLayoutDelegate: NSObject, @preconcurrency NSTextViewportLayoutControllerDelegate {
-    private weak var textView: DOMTreeTextView?
-
-    init(textView: DOMTreeTextView) {
-        self.textView = textView
-        super.init()
-    }
-
-    // TextKit2 invokes this delegate from the UIKit main-thread layout pipeline,
-    // but the imported delegate protocol is not annotated with MainActor isolation.
-    func viewportBounds(for textViewportLayoutController: NSTextViewportLayoutController) -> CGRect {
-        textView?.viewportBounds(for: textViewportLayoutController) ?? .zero
-    }
-
-    func textViewportLayoutControllerWillLayout(_ textViewportLayoutController: NSTextViewportLayoutController) {
-        textView?.textViewportLayoutControllerWillLayout(textViewportLayoutController)
-    }
-
-    func textViewportLayoutController(
-        _ textViewportLayoutController: NSTextViewportLayoutController,
-        configureRenderingSurfaceFor textLayoutFragment: NSTextLayoutFragment
-    ) {
-        textView?.textViewportLayoutController(
-            textViewportLayoutController,
-            configureRenderingSurfaceFor: textLayoutFragment
-        )
-    }
-
-    func textViewportLayoutControllerDidLayout(_ textViewportLayoutController: NSTextViewportLayoutController) {
-        textView?.textViewportLayoutControllerDidLayout(textViewportLayoutController)
-    }
-}
 
 private final class DOMTreeTextPosition: UITextPosition {
     let offset: Int

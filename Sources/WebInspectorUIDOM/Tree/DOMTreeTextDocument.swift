@@ -6,50 +6,33 @@ import UIKit
 final class DOMTreeTextDocument: NSObject, NSTextContentStorageDelegate {
     static let rowIdentityAttribute = NSAttributedString.Key("WebInspectorKit.DOMTree.rowIdentity")
 
-    let textContentStorage: NSTextContentStorage
-    let layoutManager: NSTextLayoutManager
-    let textContainer: NSTextContainer
-
+    let layout = WebInspectorTextLayout()
     private(set) var rowIndex = DOMTreeRowIndex()
 
     override init() {
-        textContentStorage = NSTextContentStorage()
-        layoutManager = NSTextLayoutManager()
-        textContainer = NSTextContainer()
         super.init()
-
-        textContainer.lineFragmentPadding = 0
-        textContainer.lineBreakMode = .byClipping
-        layoutManager.textContainer = textContainer
-        textContentStorage.delegate = self
-        textContentStorage.addTextLayoutManager(layoutManager)
-        textContentStorage.primaryTextLayoutManager = layoutManager
-    }
-
-    private var backingTextStorage: NSTextStorage {
-        guard let storage = textContentStorage.textStorage else {
-            fatalError("DOMTreeTextDocument requires NSTextContentStorage-backed NSTextStorage")
-        }
-        return storage
+        layout.textContainer.lineBreakMode = .byClipping
+        layout.contentStorage.delegate = self
     }
 
     var string: String {
-        let text = backingTextStorage.string
+        let text = layout.textStorage.string
         return text == "\n" ? "" : text
     }
 
     var utf16Length: Int {
-        rowIndex.rows.isEmpty ? 0 : backingTextStorage.length
+        rowIndex.rows.isEmpty ? 0 : layout.textStorage.length
     }
 
     func replaceDocument(
         with attributedString: NSAttributedString,
         rowIndex: DOMTreeRowIndex
     ) {
-        self.rowIndex = rowIndex
-        textContentStorage.performEditingTransaction {
-            backingTextStorage.setAttributedString(attributedString)
-        }
+        replaceCharacters(
+            in: NSRange(location: 0, length: layout.textStorage.length),
+            with: attributedString,
+            rowIndex: rowIndex
+        )
     }
 
     func replaceCharacters(
@@ -58,9 +41,7 @@ final class DOMTreeTextDocument: NSObject, NSTextContentStorageDelegate {
         rowIndex: DOMTreeRowIndex
     ) {
         self.rowIndex = rowIndex
-        textContentStorage.performEditingTransaction {
-            backingTextStorage.replaceCharacters(in: range, with: attributedString)
-        }
+        layout.replaceCharacters(in: range, with: attributedString)
     }
 
     func rowIdentity(for textLayoutFragment: NSTextLayoutFragment) -> DOMTreeRowIdentity? {
@@ -74,44 +55,14 @@ final class DOMTreeTextDocument: NSObject, NSTextContentStorageDelegate {
         return rowIndex.row(for: identity)
     }
 
-    func textRange(for range: NSRange) -> NSTextRange? {
-        let clampedRange = NSRange(
-            location: min(max(0, range.location), backingTextStorage.length),
-            length: min(max(0, range.length), max(0, backingTextStorage.length - min(max(0, range.location), backingTextStorage.length)))
-        )
-        guard let start = textContentStorage.location(
-            textContentStorage.documentRange.location,
-            offsetBy: clampedRange.location
-        ) else {
-            return nil
-        }
-        let end = textContentStorage.location(start, offsetBy: clampedRange.length)
-        return NSTextRange(location: start, end: end)
-    }
-
-    func nsRange(for textLayoutFragment: NSTextLayoutFragment) -> NSRange {
-        let startOffset = textContentStorage.offset(
-            from: textContentStorage.documentRange.location,
-            to: textLayoutFragment.rangeInElement.location
-        )
-        let endOffset = textContentStorage.offset(
-            from: textContentStorage.documentRange.location,
-            to: textLayoutFragment.rangeInElement.endLocation
-        )
-        guard startOffset != NSNotFound, endOffset != NSNotFound else {
-            return NSRange(location: 0, length: 0)
-        }
-        return NSRange(location: startOffset, length: max(0, endOffset - startOffset))
-    }
-
     func textContentStorage(
         _ textContentStorage: NSTextContentStorage,
         textParagraphWith range: NSRange
     ) -> NSTextParagraph? {
-        guard range.location < backingTextStorage.length else {
+        guard range.location < layout.textStorage.length else {
             return nil
         }
-        let identity = unsafe backingTextStorage.attribute(
+        let identity = unsafe layout.textStorage.attribute(
             Self.rowIdentityAttribute,
             at: range.location,
             effectiveRange: nil
@@ -119,29 +70,29 @@ final class DOMTreeTextDocument: NSObject, NSTextContentStorageDelegate {
         guard let identity else {
             return nil
         }
-        let safeLength = min(range.length, backingTextStorage.length - range.location)
-        let attributedSubstring = backingTextStorage.attributedSubstring(
+        let safeLength = min(range.length, layout.textStorage.length - range.location)
+        let attributedSubstring = layout.textStorage.attributedSubstring(
             from: NSRange(location: range.location, length: safeLength)
         )
         return DOMTreeRowParagraph(identity: identity, attributedString: attributedSubstring)
     }
 
     func foregroundColor(containing text: String) -> UIColor? {
-        let range = (backingTextStorage.string as NSString).range(of: text)
+        let range = (layout.textStorage.string as NSString).range(of: text)
         guard range.location != NSNotFound,
-              range.location < backingTextStorage.length
+              range.location < layout.textStorage.length
         else {
             return nil
         }
-        return unsafe backingTextStorage.attribute(.foregroundColor, at: range.location, effectiveRange: nil) as? UIColor
+        return unsafe layout.textStorage.attribute(.foregroundColor, at: range.location, effectiveRange: nil) as? UIColor
     }
 
     func hasAttachment(at location: Int) -> Bool {
         guard location >= 0,
-              location < backingTextStorage.length else {
+              location < layout.textStorage.length else {
             return false
         }
-        return unsafe backingTextStorage.attribute(.attachment, at: location, effectiveRange: nil) is NSTextAttachment
+        return unsafe layout.textStorage.attribute(.attachment, at: location, effectiveRange: nil) is NSTextAttachment
     }
 
 #if DEBUG
