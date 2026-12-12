@@ -1,6 +1,7 @@
 #if canImport(UIKit)
 import WebInspectorUIBase
 import WebInspectorDataKit
+import WebInspectorProxyKit
 import UIKit
 
 @MainActor
@@ -8,7 +9,7 @@ package final class DOMElementStylePropertyCollectionCell: UICollectionViewListC
     private static let modifiedBackgroundColor = UIColor.systemGreen.withProminence(.quaternary).withAlphaComponent(0.99)
 
     private let propertyView = DOMElementStylePropertyView()
-    private var property: CSSStyleProperty?
+    private var property: CSS.Property?
     private var toggleAction: DOMElementStylePropertyView.ToggleAction?
 
     override package init(frame: CGRect) {
@@ -38,7 +39,7 @@ package final class DOMElementStylePropertyCollectionCell: UICollectionViewListC
     /// once and is re-rendered through the coordinator's reconfigure path
     /// when the row's content changes.
     package func bind(
-        property: CSSStyleProperty,
+        property: CSS.Property,
         onToggle: DOMElementStylePropertyView.ToggleAction?
     ) {
         self.property = property
@@ -70,7 +71,7 @@ package final class DOMElementStylePropertyCollectionCell: UICollectionViewListC
         ])
     }
 
-    private func render(_ property: CSSStyleProperty) {
+    private func render(_ property: CSS.Property) {
         propertyView.render(property: property, onToggle: toggleAction)
         renderBackground(
             isModifiedByInspector: property.isModifiedByInspector,

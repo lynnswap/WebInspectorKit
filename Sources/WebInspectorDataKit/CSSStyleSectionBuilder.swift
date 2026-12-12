@@ -83,19 +83,9 @@ enum CSSStyleSectionBuilder {
                 && (rewriteContext?.canSafelyRewriteStyleText(propertyIndex: index) == true)
                 && property.text != nil
                 && CSSStyleTextRewriter.canTogglePropertyText(property)
-            return CSS.Property(
-                id: property.id,
-                name: property.name,
-                value: property.value,
-                priority: property.priority,
-                text: property.text,
-                parsedOk: property.parsedOk,
-                status: property.status,
-                implicit: property.implicit,
-                range: property.range,
-                isEditable: isEditable,
-                isModifiedByInspector: property.isModifiedByInspector
-            )
+            var property = property
+            property.isEditable = isEditable
+            return property
         }
         var normalized = style
         normalized.properties = normalizedProperties
@@ -109,17 +99,12 @@ enum CSSStyleSectionBuilder {
         rule: CSS.Rule,
         kind: CSSStyleSection.Kind
     ) {
-        let isEditable = rule.origin != .userAgent && rule.style.isEditable
         var rule = rule
-        rule.style = normalizedStyle(rule.style, isEditable: isEditable, ruleOrigin: rule.origin)
+        rule.style = normalizedStyle(rule.style, isEditable: true, ruleOrigin: rule.origin)
         sections.append(
             CSSStyleSection(
                 id: .init(kind: kind, ordinal: ordinal),
-                kind: kind,
-                title: rule.selectorList.text,
-                rule: rule,
-                style: rule.style,
-                isEditable: isEditable
+                content: .rule(rule)
             )
         )
         ordinal += 1
@@ -136,11 +121,10 @@ enum CSSStyleSectionBuilder {
         sections.append(
             CSSStyleSection(
                 id: .init(kind: kind, ordinal: ordinal),
-                kind: kind,
-                title: title,
-                rule: nil,
-                style: normalizedStyle(style, isEditable: isEditable, ruleOrigin: nil),
-                isEditable: isEditable
+                content: .declaration(
+                    title: title,
+                    style: normalizedStyle(style, isEditable: isEditable, ruleOrigin: nil)
+                )
             )
         )
         ordinal += 1

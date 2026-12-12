@@ -301,14 +301,14 @@ extension CSS.SetStyleTextPayload: WebInspectorProxyCommandPayload {
     }
 
     package func parameters() throws -> ProtocolCommand.Parameters {
-        [
-            "styleId": try LiveProxyCommandEncoder.styleSheetOrdinal(
-                id.unscopedRawValue,
-                describedAs: "CSS style identifier is not backed by a WebKit CSSStyleId.",
-                for: Self.self
-            ),
-            "text": text,
-        ]
+        guard let position = id.position else {
+            throw WebInspectorProxyError.commandFailed(
+                domain: Self.domain.rawValue,
+                method: Self.method,
+                message: "CSS style identifier is not backed by a WebKit CSSStyleId."
+            )
+        }
+        return ["styleId": position.parameters, "text": text]
     }
 
     package static func decodeResult(from data: Data, targetScope: String?) throws -> CSS.Style {
@@ -344,11 +344,7 @@ extension CSS.SetRuleSelectorPayload: WebInspectorProxyCommandPayload {
 
     package func parameters() throws -> ProtocolCommand.Parameters {
         [
-            "ruleId": try LiveProxyCommandEncoder.styleSheetOrdinal(
-                id.unscopedRawValue,
-                describedAs: "CSS rule identifier is not backed by a WebKit CSSRuleId.",
-                for: Self.self
-            ),
+            "ruleId": id.position.parameters,
             "selector": selector,
         ]
     }
@@ -369,11 +365,7 @@ extension CSS.SetGroupingHeaderTextPayload: WebInspectorProxyCommandPayload {
 
     package func parameters() throws -> ProtocolCommand.Parameters {
         [
-            "ruleId": try LiveProxyCommandEncoder.styleSheetOrdinal(
-                id.unscopedRawValue,
-                describedAs: "CSS rule identifier is not backed by a WebKit CSSRuleId.",
-                for: Self.self
-            ),
+            "ruleId": id.position.parameters,
             "headerText": text,
         ]
     }
@@ -698,28 +690,6 @@ enum LiveProxyCommandEncoder {
         return rawValue
     }
 
-    /// The wire form of WebKit's `CSSStyleId` and `CSSRuleId`: a stylesheet
-    /// and an ordinal in it.
-    fileprivate static func styleSheetOrdinal<Payload: WebInspectorProxyCommandPayload>(
-        _ rawValue: String,
-        describedAs failureMessage: String,
-        for payload: Payload.Type
-    ) throws -> ProtocolCommand.Parameters {
-        let components = rawValue.split(separator: CSS.styleIdentifierSeparator, omittingEmptySubsequences: false)
-        guard components.count == 2,
-              let ordinal = Int(components[1]) else {
-            throw WebInspectorProxyError.commandFailed(
-                domain: Payload.domain.rawValue,
-                method: Payload.method,
-                message: failureMessage
-            )
-        }
-        return [
-            "styleSheetId": String(components[0]),
-            "ordinal": ordinal,
-        ]
-    }
-
     fileprivate static func highlightConfig() -> ProtocolCommand.Parameters {
         [
             "showInfo": false,
@@ -959,7 +929,7 @@ private struct CSSInheritedStyleEntryPayload: Decodable {
 }
 
 private struct CSSRulePayload: Decodable {
-    var ruleId: CSSRuleIDPayload?
+    var ruleId: CSSPositionPayload?
     var selectorList: CSSSelectorListPayload
     var sourceURL: String?
     var sourceLine: Int?
@@ -972,11 +942,7 @@ private struct CSSRulePayload: Decodable {
     func proxyRule(targetScopeRawValue: String?) -> CSS.Rule {
         let fallbackStyleID = "anonymous:rule:\(origin):\(selectorList.text):\(sourceURL ?? ""):\(sourceLine ?? -1)"
         return CSS.Rule(
-            id: ruleId.map { payload in
-                targetScopeRawValue.map {
-                    CSS.Rule.ID(payload.rawValue, scopedToTargetRawValue: $0)
-                } ?? CSS.Rule.ID(payload.rawValue)
-            },
+            id: ruleId.map { CSS.Rule.ID(position: $0.position(scope: targetScopeRawValue)) },
             selectorList: selectorList.proxySelectorList,
             sourceURL: sourceURL,
             sourceLine: sourceLine,
@@ -1016,7 +982,7 @@ private struct CSSGroupingPayload: Decodable {
 }
 
 private struct CSSStylePayload: Decodable {
-    var styleId: CSSStyleIDPayload?
+    var styleId: CSSPositionPayload?
     var cssProperties: [CSSPropertyPayload]
     var shorthandEntries: [CSSShorthandEntryPayload]?
     var cssText: String?
@@ -1028,15 +994,13 @@ private struct CSSStylePayload: Decodable {
         fallbackID: String = "anonymous:style",
         targetScopeRawValue: String? = nil
     ) -> CSS.Style {
-        let rawStyleID = styleId?.rawValue ?? fallbackID
-        let styleID = targetScopeRawValue.map {
-            CSS.Style.ID(rawStyleID, scopedToTargetRawValue: $0)
-        } ?? CSS.Style.ID(rawStyleID)
+        let styleID = styleId.map { CSS.Style.ID(position: $0.position(scope: targetScopeRawValue)) }
+            ?? CSS.Style.ID(fallbackID, scopedToTargetRawValue: targetScopeRawValue)
         let isEditable = styleId != nil
         return CSS.Style(
             id: styleID,
             properties: cssProperties.enumerated().map { offset, payload in
-                payload.proxyProperty(styleID: styleID.rawValue, index: offset, isEditable: isEditable)
+                payload.proxyProperty(styleID: styleID, index: offset, isEditable: isEditable)
             },
             shorthandEntries: shorthandEntries?.map(\.proxyEntry) ?? [],
             cssText: cssText ?? "",
@@ -1048,21 +1012,18 @@ private struct CSSStylePayload: Decodable {
     }
 }
 
-private struct CSSStyleIDPayload: Decodable {
+private struct CSSPositionPayload: Decodable {
     var styleSheetId: String
     var ordinal: Int
 
-    var rawValue: String {
-        "\(styleSheetId)\(CSS.styleIdentifierSeparator)\(ordinal)"
+    func position(scope: String?) -> CSS.StyleSheet.Position {
+        .init(styleSheetID: CSS.StyleSheet.ID(styleSheetId, scopedToTargetRawValue: scope), ordinal: ordinal)
     }
 }
 
-private struct CSSRuleIDPayload: Decodable {
-    var styleSheetId: String
-    var ordinal: Int
-
-    var rawValue: String {
-        "\(styleSheetId)\(CSS.styleIdentifierSeparator)\(ordinal)"
+private extension CSS.StyleSheet.Position {
+    var parameters: ProtocolCommand.Parameters {
+        ["styleSheetId": styleSheetID.unscopedRawValue, "ordinal": ordinal]
     }
 }
 
@@ -1076,9 +1037,9 @@ private struct CSSPropertyPayload: Decodable {
     var implicit: Bool?
     var range: CSSSourceRangePayload?
 
-    func proxyProperty(styleID: String, index: Int, isEditable: Bool) -> CSS.Property {
+    func proxyProperty(styleID: CSS.Style.ID, index: Int, isEditable: Bool) -> CSS.Property {
         CSS.Property(
-            id: CSS.Property.ID("\(styleID)\(CSS.styleIdentifierSeparator)\(index)"),
+            id: CSS.Property.ID(styleID: styleID, index: index),
             name: name,
             value: value,
             priority: priority,

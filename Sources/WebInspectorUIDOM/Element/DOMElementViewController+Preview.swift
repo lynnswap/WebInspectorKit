@@ -31,7 +31,7 @@ private enum DOMElementViewControllerPreview {
             id: styleID,
             properties: [
                 CSS.Property(
-                    id: CSS.Property.ID("preview-style:0"),
+                    id: CSS.Property.ID(styleID: .init("preview-style"), index: 0),
                     name: "margin",
                     value: "0",
                     text: "margin: 0;",
@@ -39,7 +39,7 @@ private enum DOMElementViewControllerPreview {
                     isEditable: true
                 ),
                 CSS.Property(
-                    id: CSS.Property.ID("preview-style:1"),
+                    id: CSS.Property.ID(styleID: .init("preview-style"), index: 1),
                     name: "box-sizing",
                     value: "border-box",
                     text: "/* box-sizing: border-box; */",
@@ -47,7 +47,7 @@ private enum DOMElementViewControllerPreview {
                     isEditable: true
                 ),
                 CSS.Property(
-                    id: CSS.Property.ID("preview-style:2"),
+                    id: CSS.Property.ID(styleID: .init("preview-style"), index: 2),
                     name: "font-size",
                     value: "12px",
                     text: "font-size: 12px;",
@@ -59,7 +59,7 @@ private enum DOMElementViewControllerPreview {
             isEditable: true
         )
         let rule = CSS.Rule(
-            id: CSS.Rule.ID("preview-rule"),
+            id: CSS.Rule.ID(position: .init(styleSheetID: .init("preview-rule"), ordinal: 0)),
             selectorList: CSS.Rule.SelectorList(selectors: ["body"], text: "body"),
             sourceURL: "preview.css",
             sourceLine: 1,

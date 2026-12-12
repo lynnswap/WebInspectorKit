@@ -116,7 +116,7 @@ struct DOMContainerTests {
         #expect(DOMElementStyleSectionHeaderText.displayText(
             for: DOMElementStyleSectionHeaderText.SourceLocation(sourceURL: "styles.css", line: 0, column: 81)
         ) == "styles.css:1:82")
-        #expect(DOMElementStyleSectionHeaderText.displayText(for: CSSStyleRule.Origin(rawValue: "user-agent"))?.isEmpty == false)
+        #expect(DOMElementStyleSectionHeaderText.displayText(for: CSS.Origin(rawValue: "user-agent"))?.isEmpty == false)
     }
 
     @Test
@@ -741,8 +741,8 @@ struct DOMContainerTests {
 
     @Test
     func elementStylePropertyViewSendsToggleActionWithImmediateControlFeedback() {
-        let propertyID = CSSStyleProperty.ID("test-style:0")
-        let property = CSSStyleProperty(
+        let propertyID = CSS.Property.ID(styleID: .init("test-style"), index: 0)
+        let property = CSS.Property(
             id: propertyID,
             name: "margin",
             value: "0",
@@ -751,7 +751,7 @@ struct DOMContainerTests {
             isEditable: true
         )
         let propertyView = DOMElementStylePropertyView()
-        var requestedPropertyID: CSSStyleProperty.ID?
+        var requestedPropertyID: CSS.Property.ID?
         var requestedEnabled: Bool?
         propertyView.bind(property: property) { propertyID, enabled in
             requestedPropertyID = propertyID
@@ -776,16 +776,16 @@ struct DOMContainerTests {
 
     @Test
     func elementStylePropertyViewIgnoresNonEditableProperties() {
-        let nonEditable = CSSStyleProperty(
-            id: CSSStyleProperty.ID("test-style:0"),
+        let nonEditable = CSS.Property(
+            id: CSS.Property.ID(styleID: .init("test-style"), index: 0),
             name: "margin",
             value: "0",
             text: "margin: 0;",
             status: .active,
             isEditable: false
         )
-        let implicit = CSSStyleProperty(
-            id: CSSStyleProperty.ID("test-style:1"),
+        let implicit = CSS.Property(
+            id: CSS.Property.ID(styleID: .init("test-style"), index: 1),
             name: "padding",
             value: "0",
             text: "padding: 0;",
@@ -818,8 +818,8 @@ struct DOMContainerTests {
 
     @Test
     func elementStylePropertyViewNormalizesMultilinePropertyText() {
-        let property = CSSStyleProperty(
-            id: CSSStyleProperty.ID("test-style:0"),
+        let property = CSS.Property(
+            id: CSS.Property.ID(styleID: .init("test-style"), index: 0),
             name: "background",
             value: "red",
             text: "background:\n    red;",
@@ -1317,9 +1317,9 @@ struct DOMContainerTests {
     }
 
     private struct BodyStyleIDs {
-        var margin: CSSStyleProperty.ID
-        var boxSizing: CSSStyleProperty.ID
-        var fontSize: CSSStyleProperty.ID
+        var margin: CSS.Property.ID
+        var boxSizing: CSS.Property.ID
+        var fontSize: CSS.Property.ID
     }
 
     private struct DOMNavigationKeyCommandSpec: Hashable {
@@ -1443,21 +1443,21 @@ struct DOMContainerTests {
             id: CSS.Style.ID(styleID),
             properties: [
                 CSS.Property(
-                    id: CSS.Property.ID("\(styleID):0"),
+                    id: CSS.Property.ID(styleID: .init(styleID), index: 0),
                     name: "margin",
                     value: marginValue,
                     text: marginText,
                     status: .active
                 ),
                 CSS.Property(
-                    id: CSS.Property.ID("\(styleID):1"),
+                    id: CSS.Property.ID(styleID: .init(styleID), index: 1),
                     name: "box-sizing",
                     value: "border-box",
                     text: "/* box-sizing: border-box; */",
                     status: .disabled
                 ),
                 CSS.Property(
-                    id: CSS.Property.ID("\(styleID):2"),
+                    id: CSS.Property.ID(styleID: .init(styleID), index: 2),
                     name: "font-size",
                     value: "12px",
                     text: "font-size: 12px;",
@@ -1470,7 +1470,7 @@ struct DOMContainerTests {
         context.seedSelectedNodeStyles(
             matchedStyles: CSS.MatchedStyles(matchedRules: [
                 CSS.Rule(
-                    id: CSS.Rule.ID("test-rule"),
+                    id: CSS.Rule.ID(position: .init(styleSheetID: .init("test-rule"), ordinal: 0)),
                     selectorList: CSS.Rule.SelectorList(
                         selectors: [selector],
                         text: selector
@@ -1483,9 +1483,9 @@ struct DOMContainerTests {
             ])
         )
         return BodyStyleIDs(
-            margin: CSSStyleProperty.ID("\(styleID):0"),
-            boxSizing: CSSStyleProperty.ID("\(styleID):1"),
-            fontSize: CSSStyleProperty.ID("\(styleID):2")
+            margin: CSS.Property.ID(styleID: .init(styleID), index: 0),
+            boxSizing: CSS.Property.ID(styleID: .init(styleID), index: 1),
+            fontSize: CSS.Property.ID(styleID: .init(styleID), index: 2)
         )
     }
 
@@ -1535,7 +1535,7 @@ struct DOMContainerTests {
             matchedStyles: CSS.MatchedStyles(
                 matchedRules: [
                     CSS.Rule(
-                        id: CSS.Rule.ID("variables-rule-body"),
+                        id: CSS.Rule.ID(position: .init(styleSheetID: .init("variables-rule-body"), ordinal: 0)),
                         selectorList: CSS.Rule.SelectorList(
                             selectors: ["body"],
                             text: "body"
@@ -1549,7 +1549,7 @@ struct DOMContainerTests {
                 inherited: [
                     CSS.MatchedStyles.InheritedEntry(matchedRules: [
                         CSS.Rule(
-                            id: CSS.Rule.ID("variables-rule-root"),
+                            id: CSS.Rule.ID(position: .init(styleSheetID: .init("variables-rule-root"), ordinal: 0)),
                             selectorList: CSS.Rule.SelectorList(
                                 selectors: [":root"],
                                 text: ":root"
@@ -1575,7 +1575,7 @@ struct DOMContainerTests {
             id: CSS.Style.ID(id),
             properties: properties.enumerated().map { index, spec in
                 CSS.Property(
-                    id: CSS.Property.ID("\(id):\(index)"),
+                    id: CSS.Property.ID(styleID: .init(id), index: index),
                     name: spec.name,
                     value: spec.value,
                     text: spec.text,

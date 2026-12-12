@@ -85,7 +85,7 @@ func enqueueCSSStyleReplies(on backend: WebInspectorTestBackend) async {
                     id: CSS.Style.ID("style-1"),
                     properties: [
                         CSS.Property(
-                            id: CSS.Property.ID("property-1"),
+                            id: CSS.Property.ID(styleID: .init("style-1"), index: 0),
                             name: "display",
                             value: "grid",
                             text: "display: grid;",
@@ -144,7 +144,7 @@ func enqueueCSSStyleReplies(
 
 func cssRule(selector: String, style: CSS.Style) -> CSS.Rule {
     CSS.Rule(
-        id: CSS.Rule.ID(style.id.rawValue),
+        id: style.id.position.map(CSS.Rule.ID.init(position:)),
         selectorList: CSS.Rule.SelectorList(selectors: [selector], text: selector),
         origin: CSS.Origin(rawValue: "author"),
         style: style
@@ -160,7 +160,7 @@ func cssSinglePropertyStyle(
         id: id,
         properties: [
             CSS.Property(
-                id: CSS.Property.ID("\(id.rawValue)\u{1F}0"),
+                id: CSS.Property.ID(styleID: id, index: 0),
                 name: name,
                 value: value,
                 text: "\(name): \(value);",
@@ -176,7 +176,7 @@ func cssMatchedStyles(_ styles: [CSS.Style]) -> CSS.MatchedStyles {
     CSS.MatchedStyles(
         matchedRules: styles.enumerated().map { index, style in
             CSS.Rule(
-                id: CSS.Rule.ID("css-test-rule-\(index)"),
+                id: CSS.Rule.ID(position: .init(styleSheetID: .init("css-test-rule-\(index)"), ordinal: 0)),
                 selectorList: CSS.Rule.SelectorList(
                     selectors: [".css-test-\(index)"],
                     text: ".css-test-\(index)"
@@ -196,7 +196,7 @@ func cssBaselineStyle(
         id: id,
         properties: properties.enumerated().map { index, property in
             CSS.Property(
-                id: CSS.Property.ID("\(id.rawValue)\u{1F}\(index)"),
+                id: CSS.Property.ID(styleID: id, index: index),
                 name: property.name,
                 value: property.value,
                 text: "\(property.name): \(property.value);",
@@ -216,7 +216,7 @@ func cssToggleStyle(
     marginStatus: CSS.Status = .active,
     paddingStatus: CSS.Status
 ) -> CSS.Style {
-    let styleID = CSS.Style.ID("queued-toggle-style\u{1F}0")
+    let styleID = CSS.Style.ID(position: .init(styleSheetID: .init("queued-toggle-style"), ordinal: 0))
     let marginText = marginStatus == .disabled
         ? "/* margin: \(margin); */"
         : "margin: \(margin);"
@@ -227,7 +227,7 @@ func cssToggleStyle(
         id: styleID,
         properties: [
             CSS.Property(
-                id: CSS.Property.ID("\(styleID.rawValue)\u{1F}0"),
+                id: CSS.Property.ID(styleID: styleID, index: 0),
                 name: "margin",
                 value: margin,
                 text: marginText,
@@ -235,7 +235,7 @@ func cssToggleStyle(
                 isEditable: true
             ),
             CSS.Property(
-                id: CSS.Property.ID("\(styleID.rawValue)\u{1F}1"),
+                id: CSS.Property.ID(styleID: styleID, index: 1),
                 name: "padding",
                 value: "8px",
                 text: paddingText,
@@ -249,26 +249,26 @@ func cssToggleStyle(
 }
 
 func cssToggleStyleWithLeadingColor() -> CSS.Style {
-    let styleID = CSS.Style.ID("queued-toggle-style\u{1F}0")
+    let styleID = CSS.Style.ID(position: .init(styleSheetID: .init("queued-toggle-style"), ordinal: 0))
     return CSS.Style(
         id: styleID,
         properties: [
             CSS.Property(
-                id: CSS.Property.ID("\(styleID.rawValue)\u{1F}0"),
+                id: CSS.Property.ID(styleID: styleID, index: 0),
                 name: "color",
                 value: "red",
                 text: "color: red;",
                 isEditable: true
             ),
             CSS.Property(
-                id: CSS.Property.ID("\(styleID.rawValue)\u{1F}1"),
+                id: CSS.Property.ID(styleID: styleID, index: 1),
                 name: "margin",
                 value: "0",
                 text: "margin: 0;",
                 isEditable: true
             ),
             CSS.Property(
-                id: CSS.Property.ID("\(styleID.rawValue)\u{1F}2"),
+                id: CSS.Property.ID(styleID: styleID, index: 2),
                 name: "padding",
                 value: "8px",
                 text: "padding: 8px;",
@@ -282,7 +282,7 @@ func cssToggleStyleWithLeadingColor() -> CSS.Style {
 
 struct EditableCSSFixture {
     var styles: CSSStyles
-    var propertyID: CSSStyleProperty.ID
+    var propertyID: CSS.Property.ID
 }
 
 @MainActor

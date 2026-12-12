@@ -363,7 +363,7 @@ func transportBackendProjectsFrameDOMEventsBeforePageTopologyAndRoutesScopedComm
     let frameStyle = try #require(frameStyles.matchedRules.first?.style)
     #expect(frameRuleID.targetScopeRawValue == "frame-42-7")
     #expect(frameStyle.id.targetScopeRawValue == "frame-42-7")
-    #expect(frameStyle.id.unscopedRawValue != frameStyle.id.rawValue)
+    #expect(frameStyle.id.owningStyleSheetID == frameRuleID.owningStyleSheetID)
 
     let setStyleTextTask = Task {
         try await target.css.setStyleText(frameStyle.id, text: "color: blue;")

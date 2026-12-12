@@ -361,7 +361,7 @@ package final class DOMElementViewController: UICollectionViewController {
     private func property(
         for item: DOMElementStylePresentationItemIdentifier,
         in section: CSSStyleSection
-    ) -> CSSStyleProperty? {
+    ) -> CSS.Property? {
         styleSnapshotCoordinator.property(for: item, in: section)
     }
 

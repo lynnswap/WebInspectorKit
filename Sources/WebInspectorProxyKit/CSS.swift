@@ -210,10 +210,33 @@ public enum CSS {
     public struct Style: Identifiable, Sendable {
         /// Stable identity for an editable CSS declaration block.
         public struct ID: Hashable, Sendable {
-            package let rawValue: String
+            private enum Source: Hashable, Sendable {
+                case position(StyleSheet.Position)
+                case anonymous(String, target: String?)
+            }
 
-            package init(_ rawValue: String) {
-                self.rawValue = rawValue
+            private let source: Source
+
+            package init(_ name: String, scopedToTargetRawValue target: String? = nil) {
+                source = .anonymous(name, target: target)
+            }
+
+            package init(position: StyleSheet.Position) {
+                source = .position(position)
+            }
+
+            package var position: StyleSheet.Position? {
+                guard case let .position(position) = source else { return nil }
+                return position
+            }
+
+            package var owningStyleSheetID: StyleSheet.ID? { position?.styleSheetID }
+
+            package var targetScopeRawValue: String? {
+                switch source {
+                case let .position(position): position.styleSheetID.targetScopeRawValue
+                case let .anonymous(_, target): target
+                }
             }
         }
 
@@ -263,7 +286,7 @@ public enum CSS {
         }
 
         /// A protocol source range using zero-based line and column offsets.
-        public struct SourceRange: Sendable {
+        public struct SourceRange: Equatable, Sendable {
             /// The starting line offset.
             public let startLine: Int
 
@@ -286,7 +309,7 @@ public enum CSS {
         }
 
         /// A shorthand declaration reported alongside expanded longhand properties.
-        public struct ShorthandEntry: Sendable {
+        public struct ShorthandEntry: Equatable, Sendable {
             /// The shorthand property name.
             public let name: String
 
@@ -359,11 +382,14 @@ public enum CSS {
 
         /// Stable identity for an editable CSS rule.
         public struct ID: Hashable, Sendable {
-            package let rawValue: String
+            package let position: StyleSheet.Position
 
-            package init(_ rawValue: String) {
-                self.rawValue = rawValue
+            package init(position: StyleSheet.Position) {
+                self.position = position
             }
+
+            package var owningStyleSheetID: StyleSheet.ID { position.styleSheetID }
+            package var targetScopeRawValue: String? { owningStyleSheetID.targetScopeRawValue }
         }
 
         /// Selector text and parsed selector components.
@@ -386,7 +412,7 @@ public enum CSS {
         }
 
         /// A grouping header around a nested CSS rule.
-        public struct Grouping: Sendable {
+        public struct Grouping: Equatable, Sendable {
             /// The serialized grouping header text.
             public let text: String
 
@@ -398,13 +424,15 @@ public enum CSS {
     }
 
     /// A CSS property declaration.
-    public struct Property: Identifiable, Sendable {
+    public struct Property: Identifiable, Equatable, Sendable {
         /// Stable identity for an editable CSS property.
         public struct ID: Hashable, Sendable {
-            package let rawValue: String
+            package let styleID: Style.ID
+            package let index: Int
 
-            package init(_ rawValue: String) {
-                self.rawValue = rawValue
+            package init(styleID: Style.ID, index: Int) {
+                self.styleID = styleID
+                self.index = index
             }
         }
 
@@ -436,10 +464,16 @@ public enum CSS {
         public let range: Style.SourceRange?
 
         /// A Boolean value indicating whether WebKit accepts edits for this declaration.
-        public let isEditable: Bool
+        public package(set) var isEditable: Bool
 
         /// A Boolean value indicating whether the declaration was changed through the inspector.
-        public let isModifiedByInspector: Bool
+        public package(set) var isModifiedByInspector: Bool
+
+        /// Whether the declaration is enabled.
+        public var isEnabled: Bool { status != .disabled }
+
+        /// Whether another declaration overrides this one.
+        public var isOverridden: Bool { status == .inactive }
 
         /// Creates a CSS property declaration.
         public init(
@@ -470,7 +504,7 @@ public enum CSS {
     }
 
     /// Cascade status for a CSS declaration.
-    public enum Status: Sendable {
+    public enum Status: Equatable, Sendable {
         /// The declaration applies to the element.
         case active
 
@@ -493,7 +527,7 @@ public enum CSS {
     }
 
     /// A computed CSS property returned for a DOM node.
-    public struct ComputedProperty: Sendable {
+    public struct ComputedProperty: Equatable, Sendable {
         /// The computed property name.
         public let name: String
 
@@ -562,6 +596,16 @@ public enum CSS {
 
     /// Namespace for stylesheet identity values.
     public enum StyleSheet {
+        package struct Position: Hashable, Sendable {
+            package let styleSheetID: ID
+            package let ordinal: Int
+
+            package init(styleSheetID: ID, ordinal: Int) {
+                self.styleSheetID = styleSheetID
+                self.ordinal = ordinal
+            }
+        }
+
         /// Stable identity for a stylesheet.
         public struct ID: Hashable, Sendable {
             package let unscopedRawValue: String
@@ -617,89 +661,5 @@ public enum CSS {
         public func makeAsyncIterator() -> AsyncIterator {
             makeStream().makeAsyncIterator()
         }
-    }
-}
-
-package extension CSS.Rule.ID {
-    private static var targetScopeSeparator: Character { "\u{1E}" }
-
-    init(_ rawValue: String, scopedToTargetRawValue targetRawValue: String) {
-        self.init("\(targetRawValue)\(Self.targetScopeSeparator)\(rawValue)")
-    }
-
-    var targetScopeRawValue: String? {
-        let parts = rawValue.split(separator: Self.targetScopeSeparator, maxSplits: 1, omittingEmptySubsequences: false)
-        guard parts.count == 2 else {
-            return nil
-        }
-        return String(parts[0])
-    }
-
-    var unscopedRawValue: String {
-        let parts = rawValue.split(separator: Self.targetScopeSeparator, maxSplits: 1, omittingEmptySubsequences: false)
-        guard parts.count == 2 else {
-            return rawValue
-        }
-        return String(parts[1])
-    }
-
-    var owningStyleSheetID: CSS.StyleSheet.ID? {
-        CSS.owningStyleSheetID(
-            from: unscopedRawValue,
-            targetScopeRawValue: targetScopeRawValue
-        )
-    }
-}
-
-package extension CSS.Style.ID {
-    private static var targetScopeSeparator: Character { "\u{1E}" }
-
-    init(_ rawValue: String, scopedToTargetRawValue targetRawValue: String) {
-        self.init("\(targetRawValue)\(Self.targetScopeSeparator)\(rawValue)")
-    }
-
-    var targetScopeRawValue: String? {
-        let parts = rawValue.split(separator: Self.targetScopeSeparator, maxSplits: 1, omittingEmptySubsequences: false)
-        guard parts.count == 2 else {
-            return nil
-        }
-        return String(parts[0])
-    }
-
-    var unscopedRawValue: String {
-        let parts = rawValue.split(separator: Self.targetScopeSeparator, maxSplits: 1, omittingEmptySubsequences: false)
-        guard parts.count == 2 else {
-            return rawValue
-        }
-        return String(parts[1])
-    }
-
-    var owningStyleSheetID: CSS.StyleSheet.ID? {
-        CSS.owningStyleSheetID(
-            from: unscopedRawValue,
-            targetScopeRawValue: targetScopeRawValue
-        )
-    }
-}
-
-package extension CSS {
-    static var styleIdentifierSeparator: Character { "\u{1F}" }
-
-    private static func owningStyleSheetID(
-        from rawValue: String,
-        targetScopeRawValue: String?
-    ) -> CSS.StyleSheet.ID? {
-        let components = rawValue.split(
-            separator: styleIdentifierSeparator,
-            omittingEmptySubsequences: false
-        )
-        guard components.count == 2,
-              Int(components[1]) != nil else {
-            return nil
-        }
-        let styleSheetRawValue = String(components[0])
-        return targetScopeRawValue.map {
-            CSS.StyleSheet.ID(styleSheetRawValue, scopedToTargetRawValue: $0)
-        } ?? CSS.StyleSheet.ID(styleSheetRawValue)
     }
 }

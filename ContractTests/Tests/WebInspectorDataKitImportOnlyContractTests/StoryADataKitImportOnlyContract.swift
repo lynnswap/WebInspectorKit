@@ -35,8 +35,11 @@ private final class DataKitImportOnlyConsumer {
         _ = context.dom.rootNode?.children
         _ = context.dom.selectedNode?.attributes["class"]
         _ = context.dom.selectedNode?.attributes.first?.name
-        _ = context.dom.selectedNode?.elementStyles?.sections.first?.rule?.selectorText
-        _ = context.dom.selectedNode?.elementStyles?.sections.first?.style.properties.first?.name
+        _ = context.dom.selectedNode?.elementStyles?.sections.first?.rule?.selectorList.text
+        if let property = context.dom.selectedNode?.elementStyles?.sections.first?.style.properties.first,
+           property.isEditable {
+            try await context.css.setProperty(property.id, enabled: !property.isEnabled)
+        }
         _ = context.dom.selectedNode?.elementStyles?.computedProperties.first?.value
         _ = context.dom.isElementPickerEnabled
         context.network.clearRequests()

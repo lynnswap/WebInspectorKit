@@ -28,32 +28,6 @@ private struct CSSInspectorBaselineName: Hashable {
     var propertyName: String
 }
 
-private struct CSSDeclarationSnapshot: Equatable {
-    var name: String
-    var value: String
-    var priority: String?
-    var text: String?
-    var parsedOk: Bool
-    var status: CSSStyleProperty.Status
-    var implicit: Bool
-    var range: CSSStyle.SourceRange?
-    var isEditable: Bool
-    var isModifiedByInspector: Bool
-
-    init(_ property: CSS.Property) {
-        name = property.name
-        value = property.value
-        priority = property.priority
-        text = property.text
-        parsedOk = property.parsedOk
-        status = CSSStyleProperty.Status(property.status)
-        implicit = property.implicit
-        range = property.range.map(CSSStyle.SourceRange.init)
-        isEditable = property.isEditable
-        isModifiedByInspector = property.isModifiedByInspector
-    }
-}
-
 private struct CSSDeclarationOwnerKey: Equatable {
     var kind: CSSStyleSection.Kind
     var selectorText: String?
@@ -64,11 +38,11 @@ private struct CSSDeclarationOwnerKey: Equatable {
 
     init(_ section: CSSStyleSection) {
         kind = section.kind
-        selectorText = section.proxyRule?.selectorList.text
-        sourceURL = section.proxyRule?.sourceURL
-        origin = section.proxyRule?.origin.rawValue
-        groupings = section.proxyRule?.groupings.map(\.text) ?? []
-        isImplicitlyNested = section.proxyRule?.isImplicitlyNested
+        selectorText = section.rule?.selectorList.text
+        sourceURL = section.rule?.sourceURL
+        origin = section.rule?.origin.rawValue
+        groupings = section.rule?.groupings.map(\.text) ?? []
+        isImplicitlyNested = section.rule?.isImplicitlyNested
     }
 }
 
@@ -77,12 +51,11 @@ private struct CSSDeclarationOwnerKey: Equatable {
 /// declaration-name topology remains unchanged.
 struct CSSDeclarationIdentity {
     let styleID: CSS.Style.ID
-    let propertyID: CSSStyleProperty.ID
     let propertyNames: [String]
     let propertyNameIsUnique: Bool
     fileprivate let ownerKey: CSSDeclarationOwnerKey
     let ownerKeyCount: Int
-    fileprivate let snapshot: CSSDeclarationSnapshot
+    let snapshot: CSS.Property
 }
 
 /// Context-owned edit history for backend style declarations. Stylesheet
@@ -91,7 +64,7 @@ struct CSSDeclarationIdentity {
 /// scope; current-page entries are retired by the document lifecycle owner.
 @MainActor
 final class CSSInspectorBaselineStore {
-    private var baselines: [CSSStyleProperty.ID: CSSPropertyInspectorBaseline] = [:]
+    private var baselines: [CSS.Property.ID: CSSPropertyInspectorBaseline] = [:]
 
     func reset() {
         baselines.removeAll()
@@ -104,7 +77,7 @@ final class CSSInspectorBaselineStore {
     }
 
     func recordIfNeeded(
-        propertyID: CSSStyleProperty.ID,
+        propertyID: CSS.Property.ID,
         styleID: CSS.Style.ID,
         property: CSS.Property
     ) {
@@ -138,7 +111,7 @@ final class CSSInspectorBaselineStore {
                 )
             }
         ).mapValues(\.count)
-        var reconciled: [CSSStyleProperty.ID: CSSPropertyInspectorBaseline] = [:]
+        var reconciled: [CSS.Property.ID: CSSPropertyInspectorBaseline] = [:]
 
         for (propertyID, baseline) in baselines {
             guard styleIDs.contains(baseline.styleID) else {
@@ -172,7 +145,7 @@ final class CSSInspectorBaselineStore {
         }
         var style = style
         style.properties = style.properties.map { property in
-            let propertyID = CSSStyleProperty.ID(property.id)
+            let propertyID = property.id
             guard let baseline = baselines[propertyID],
                   baseline.styleID == style.id,
                   baseline.name == property.name else {
@@ -185,19 +158,9 @@ final class CSSInspectorBaselineStore {
             if isModified == false, clearsRestoredBaselines {
                 baselines[propertyID] = nil
             }
-            return CSS.Property(
-                id: property.id,
-                name: property.name,
-                value: property.value,
-                priority: property.priority,
-                text: property.text,
-                parsedOk: property.parsedOk,
-                status: property.status,
-                implicit: property.implicit,
-                range: property.range,
-                isEditable: property.isEditable,
-                isModifiedByInspector: isModified
-            )
+            var property = property
+            property.isModifiedByInspector = isModified
+            return property
         }
         return style
     }
@@ -205,10 +168,10 @@ final class CSSInspectorBaselineStore {
 
 private func cssPropertiesByStyleID(
     in sections: [CSSStyleSection]
-) -> [CSS.Style.ID: [CSSStyleProperty]] {
-    var result: [CSS.Style.ID: [CSSStyleProperty]] = [:]
-    for section in sections where result[section.proxyStyle.id] == nil {
-        result[section.proxyStyle.id] = section.style.properties
+) -> [CSS.Style.ID: [CSS.Property]] {
+    var result: [CSS.Style.ID: [CSS.Property]] = [:]
+    for section in sections where result[section.style.id] == nil {
+        result[section.style.id] = section.style.properties
     }
     return result
 }
@@ -259,7 +222,7 @@ public final class CSSStyles: WebInspectorModel {
     public private(set) var sections: [CSSStyleSection]
 
     /// Computed properties for the element.
-    public private(set) var computedProperties: [CSSComputedProperty]
+    public private(set) var computedProperties: [CSS.ComputedProperty]
 
     @ObservationIgnored private let inspectorBaselineStore: CSSInspectorBaselineStore
     @ObservationIgnored private var activeLoadGeneration: Int?
@@ -298,12 +261,9 @@ public final class CSSStyles: WebInspectorModel {
         }
         sections = CSSStyleSectionBuilder.makeSections(matched: matchedStyles, inline: inlineStyles)
             .map {
-                section(
-                    $0,
-                    replacingStyleWith: inspectorBaselineStore.applyingBaselines(to: $0.proxyStyle)
-                )
+                $0.replacingStyle(with: inspectorBaselineStore.applyingBaselines(to: $0.style))
             }
-        self.computedProperties = computedProperties.map(CSSComputedProperty.init)
+        self.computedProperties = computedProperties
         activeLoadGeneration = nil
         hasCompletedLoad = true
         phase = .loaded
@@ -365,16 +325,13 @@ public final class CSSStyles: WebInspectorModel {
             return nil
         }
         let section = sections[sectionIndex]
-        guard section.isEditable else {
-            return nil
-        }
-        let style = section.proxyStyle
+        let style = section.style
         guard style.isEditable else {
             return nil
         }
         let property = style.properties[propertyIndex]
         guard property.isEditable,
-              (property.status != .disabled) != enabled,
+              property.isEnabled != enabled,
               let text = CSSStyleTextRewriter.rewrittenStyleText(
                   style: style,
                   propertyIndex: propertyIndex,
@@ -389,19 +346,18 @@ public final class CSSStyles: WebInspectorModel {
     /// queued operation rebuilds its command intent after any in-flight or
     /// stale refresh completes, so `.loading` is not itself a rejection.
     func canSubmitSetStyleText(
-        for propertyID: CSSStyleProperty.ID,
+        for propertyID: CSS.Property.ID,
         enabled: Bool
     ) -> CSSDeclarationIdentity? {
         guard let (sectionIndex, propertyIndex) = locateProperty(propertyID) else {
             return nil
         }
         let section = sections[sectionIndex]
-        let style = section.proxyStyle
+        let style = section.style
         let property = style.properties[propertyIndex]
-        guard section.isEditable,
-              style.isEditable,
+        guard style.isEditable,
               property.isEditable,
-              (property.status != .disabled) != enabled,
+              property.isEnabled != enabled,
               CSSStyleTextRewriter.rewrittenStyleText(
                   style: style,
                   propertyIndex: propertyIndex,
@@ -411,23 +367,21 @@ public final class CSSStyles: WebInspectorModel {
         }
         return declarationIdentity(
             section: section,
-            propertyID: propertyID,
             propertyIndex: propertyIndex
         )
     }
 
     func canSubmitSetDeclarationText(
-        for propertyID: CSSStyleProperty.ID,
+        for propertyID: CSS.Property.ID,
         text replacementText: String
     ) -> CSSDeclarationIdentity? {
         guard let (sectionIndex, propertyIndex) = locateProperty(propertyID) else {
             return nil
         }
         let section = sections[sectionIndex]
-        let style = section.proxyStyle
+        let style = section.style
         let property = style.properties[propertyIndex]
-        guard section.isEditable,
-              style.isEditable,
+        guard style.isEditable,
               property.isEditable,
               CSSStyleTextRewriter.rewrittenStyleText(
                   style: style,
@@ -438,7 +392,6 @@ public final class CSSStyles: WebInspectorModel {
         }
         return declarationIdentity(
             section: section,
-            propertyID: propertyID,
             propertyIndex: propertyIndex
         )
     }
@@ -452,10 +405,7 @@ public final class CSSStyles: WebInspectorModel {
             return nil
         }
         let section = sections[sectionIndex]
-        guard section.isEditable else {
-            return nil
-        }
-        let style = section.proxyStyle
+        let style = section.style
         guard style.isEditable else {
             return nil
         }
@@ -476,24 +426,24 @@ public final class CSSStyles: WebInspectorModel {
     /// style's ID (keeping section identity), recomputes
     /// `isModifiedByInspector` against recorded baselines, and marks the
     /// styles stale for the follow-up refresh.
-    func applySetStyleText(result: CSS.Style, for propertyID: CSSStyleProperty.ID) {
+    func applySetStyleText(result: CSS.Style, for propertyID: CSS.Property.ID) {
         var updatedSections = sections
         var didRewriteSection = false
-        for index in sections.indices where sections[index].proxyStyle.id == result.id {
+        for index in sections.indices where sections[index].style.id == result.id {
             let section = sections[index]
-            if let property = section.proxyStyle.properties.first(where: { $0.id == propertyID.proxyID }) {
+            if let property = section.style.properties.first(where: { $0.id == propertyID }) {
                 inspectorBaselineStore.recordIfNeeded(
                     propertyID: propertyID,
-                    styleID: section.proxyStyle.id,
+                    styleID: section.style.id,
                     property: property
                 )
             }
             let normalized = CSSStyleSectionBuilder.normalizedStyle(
                 result,
                 isEditable: section.isEditable,
-                ruleOrigin: section.proxyRule?.origin
+                ruleOrigin: section.rule?.origin
             )
-            updatedSections[index] = self.section(section, replacingStyleWith: normalized)
+            updatedSections[index] = section.replacingStyle(with: normalized)
             didRewriteSection = true
         }
         if didRewriteSection {
@@ -502,10 +452,9 @@ public final class CSSStyles: WebInspectorModel {
                 incomingSections: updatedSections
             )
             sections = updatedSections.map {
-                section(
-                    $0,
-                    replacingStyleWith: inspectorBaselineStore.applyingBaselines(
-                        to: $0.proxyStyle,
+                $0.replacingStyle(
+                    with: inspectorBaselineStore.applyingBaselines(
+                        to: $0.style,
                         clearsRestoredBaselines: true
                     )
                 )
@@ -514,10 +463,10 @@ public final class CSSStyles: WebInspectorModel {
         }
     }
 
-    private func locateProperty(_ propertyID: CSSStyleProperty.ID) -> (sectionIndex: Int, propertyIndex: Int)? {
+    private func locateProperty(_ propertyID: CSS.Property.ID) -> (sectionIndex: Int, propertyIndex: Int)? {
         for sectionIndex in sections.indices {
-            guard let propertyIndex = sections[sectionIndex].proxyStyle.properties.firstIndex(
-                where: { $0.id == propertyID.proxyID }
+            guard let propertyIndex = sections[sectionIndex].style.properties.firstIndex(
+                where: { $0.id == propertyID }
             ) else {
                 continue
             }
@@ -529,10 +478,10 @@ public final class CSSStyles: WebInspectorModel {
     private func locateProperty(
         _ identity: CSSDeclarationIdentity
     ) -> (sectionIndex: Int, propertyIndex: Int)? {
-        guard let location = locateProperty(identity.propertyID) else {
+        guard let location = locateProperty(identity.snapshot.id) else {
             return nil
         }
-        let style = sections[location.sectionIndex].proxyStyle
+        let style = sections[location.sectionIndex].style
         let property = style.properties[location.propertyIndex]
         let ownerKey = CSSDeclarationOwnerKey(sections[location.sectionIndex])
         guard style.id == identity.styleID,
@@ -544,7 +493,7 @@ public final class CSSStyles: WebInspectorModel {
             return nil
         }
         guard (identity.propertyNameIsUnique && identity.ownerKeyCount == 1)
-                || CSSDeclarationSnapshot(property) == identity.snapshot else {
+                || property == identity.snapshot else {
             return nil
         }
         return location
@@ -552,36 +501,21 @@ public final class CSSStyles: WebInspectorModel {
 
     private func declarationIdentity(
         section: CSSStyleSection,
-        propertyID: CSSStyleProperty.ID,
         propertyIndex: Int
     ) -> CSSDeclarationIdentity {
-        let style = section.proxyStyle
+        let style = section.style
         let property = style.properties[propertyIndex]
         let propertyNames = style.properties.map(\.name)
         let ownerKey = CSSDeclarationOwnerKey(section)
         return CSSDeclarationIdentity(
             styleID: style.id,
-            propertyID: propertyID,
             propertyNames: propertyNames,
             propertyNameIsUnique: propertyNames.filter { $0 == property.name }.count == 1,
             ownerKey: ownerKey,
             ownerKeyCount: sections.lazy.map(CSSDeclarationOwnerKey.init).filter {
                 $0 == ownerKey
             }.count,
-            snapshot: CSSDeclarationSnapshot(property)
-        )
-    }
-
-    private func section(_ section: CSSStyleSection, replacingStyleWith style: CSS.Style) -> CSSStyleSection {
-        var rule = section.proxyRule
-        rule?.style = style
-        return CSSStyleSection(
-            id: section.id,
-            kind: section.kind,
-            title: section.title,
-            rule: rule,
-            style: style,
-            isEditable: section.isEditable
+            snapshot: property
         )
     }
 
