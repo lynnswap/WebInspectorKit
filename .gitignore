@@ -1,7 +1,6 @@
 .DS_Store
 /.build
 /ContractTests/.build/
-/ContractTests/Package.resolved
 /WebInspectorKit/.build/
 .build-temp
 .swiftpm/*

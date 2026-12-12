@@ -1,4 +1,4 @@
-// swift-tools-version: 6.3
+// swift-tools-version: 6.4
 // The swift-tools-version declares the minimum version of Swift required to build this package.
 
 import PackageDescription
@@ -45,15 +45,15 @@ let package = Package(
         ),
         .package(
             url: "https://github.com/lynnswap/ObservationBridge.git",
-            exact: "0.15.17"
+            exact: "0.17.0"
         ),
         .package(
             url: "https://github.com/lynnswap/ScrollableTabBar.git",
-            .upToNextMinor(from: "0.3.0")
+            .upToNextMinor(from: "0.4.0")
         ),
         .package(
             url: "https://github.com/lynnswap/UIHostingMenu.git",
-            .upToNextMinor(from: "0.5.15")
+            .upToNextMinor(from: "0.6.0")
         ),
         .package(
             url: "https://github.com/lynnswap/SyntaxEditorUI.git",
@@ -61,7 +61,7 @@ let package = Package(
         ),
         .package(
             url: "https://github.com/lynnswap/ABIBridge.git",
-            .upToNextMinor(from: "0.20.4")
+            .upToNextMinor(from: "0.21.0")
         ),
         .package(
             url: "https://github.com/swiftlang/swift-docc-plugin",
