@@ -2,3 +2,5 @@
 "console.filter" = "篩選訊息";
 "console.empty" = "尚無訊息";
 "console.empty.filter" = "沒有相符的訊息";
+"console.run" = "執行 JavaScript";
+"console.history" = "指令記錄";

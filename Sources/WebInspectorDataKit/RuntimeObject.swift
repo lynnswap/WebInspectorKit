@@ -135,6 +135,13 @@ public final class RuntimeObject: WebInspectorModel {
     /// A compact preview for the value, if included in the payload.
     public private(set) var preview: Runtime.ObjectPreview?
 
+    package var consoleDescription: String {
+        if case let .string(text) = value { return String(reflecting: text) }
+        if let description { return description }
+        if let value { return value.consoleText }
+        return preview?.description ?? className ?? String(describing: kind)
+    }
+
     var proxyID: Runtime.RemoteObject.ID?
     @ObservationIgnored var authority: Authority
 

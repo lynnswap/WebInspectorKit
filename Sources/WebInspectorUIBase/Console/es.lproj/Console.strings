@@ -2,3 +2,5 @@
 "console.filter" = "Filtrar mensajes";
 "console.empty" = "Aún no hay mensajes";
 "console.empty.filter" = "No hay mensajes coincidentes";
+"console.run" = "Ejecutar JavaScript";
+"console.history" = "Historial de comandos";

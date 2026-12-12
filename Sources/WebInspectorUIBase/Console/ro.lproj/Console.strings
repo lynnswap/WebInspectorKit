@@ -2,3 +2,5 @@
 "console.filter" = "Filtrați mesajele";
 "console.empty" = "Nu există încă mesaje";
 "console.empty.filter" = "Nu există mesaje corespunzătoare";
+"console.run" = "Rulați JavaScript";
+"console.history" = "Istoric comenzi";

@@ -28,6 +28,13 @@ public enum Runtime {
             try await self.context.dispatch(EvaluatePayload(expression: expression, context: context))
         }
 
+        package func evaluateWithReplyBoundary(
+            _ expression: String,
+            in context: ExecutionContext.ID?
+        ) async throws -> WebInspectorProxyCommandReply<EvaluationResult> {
+            try await self.context.dispatchWithReplyBoundary(EvaluatePayload(expression: expression, context: context))
+        }
+
         /// Returns property descriptors for a remote object.
         public func properties(
             of object: RemoteObject.ID,

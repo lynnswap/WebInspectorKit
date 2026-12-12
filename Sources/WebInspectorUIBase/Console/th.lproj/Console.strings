@@ -2,3 +2,5 @@
 "console.filter" = "กรองข้อความ";
 "console.empty" = "ยังไม่มีข้อความ";
 "console.empty.filter" = "ไม่มีข้อความที่ตรงกัน";
+"console.run" = "เรียกใช้ JavaScript";
+"console.history" = "ประวัติคำสั่ง";

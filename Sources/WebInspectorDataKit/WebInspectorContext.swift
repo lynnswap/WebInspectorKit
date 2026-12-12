@@ -891,17 +891,18 @@ package final class WebInspectorContext {
         runtimeStore.select(context)
     }
 
-    func evaluate(
-        _ expression: String,
-        in context: RuntimeContext? = nil
-    ) async throws -> RuntimeEvaluation {
-        if let context, runtimeStore.isRegistered(context) == false {
-            throw WebInspectorProxyError.disconnected("RuntimeContext is not registered in this WebInspectorContext.")
-        }
+    package struct EvaluationTarget {
+        let authority: RuntimeObject.Authority
+        // Retain the context whose identity the authority validates, including across a navigation.
+        let executionContext: RuntimeContext?
+
+        package var id: WebInspectorTarget.ID { authority.targetID }
+    }
+
+    package func evaluationTarget(in context: RuntimeContext? = nil) throws -> EvaluationTarget {
         guard let currentPage else {
             throw WebInspectorProxyError.disconnected("WebInspectorDataKit has no current page target.")
         }
-
         let executionContext = context ?? selectedContext
         let authority: RuntimeObject.Authority
         if let executionContext {
@@ -927,15 +928,36 @@ package final class WebInspectorContext {
                 frameID: currentPage.frameID
             )
         }
-        let result = try await currentPage.runtime.evaluate(expression, in: executionContext?.id.proxyID)
+        return EvaluationTarget(authority: authority, executionContext: executionContext)
+    }
+
+    func evaluate(
+        _ expression: String,
+        target: EvaluationTarget,
+        owner: RuntimeModelStore.ObjectOwner
+    ) async throws -> (result: RuntimeEvaluation, receivedSequence: UInt64) {
+        let authority = target.authority
+        try runtimeStore.validate(authority, pageGeneration: currentPageGeneration)
+        guard let currentPage else { throw RuntimeModelStore.staleResultError }
+        let subscription = orderedEventSubscriptionGeneration
+        let reply = try await currentPage.runtime.evaluateWithReplyBoundary(
+            expression, in: target.executionContext?.id.proxyID
+        )
+        let result = reply.value
+        guard subscription == orderedEventSubscriptionGeneration,
+              await waitForOrderedEvents(through: reply.receivedSequence) else {
+            await releaseReturnedRuntimeObjects([result.object], authority: authority)
+            throw RuntimeModelStore.staleResultError
+        }
         try await validateRuntimeCommandResult(
             authority,
             returned: [result.object]
         )
-        return RuntimeEvaluation(
-            object: registerClientRuntimeObject(result.object, authority: authority),
+        let evaluation = RuntimeEvaluation(
+            object: runtimeStore.registerObject(result.object, owner: owner, authority: authority),
             isException: result.wasThrown
         )
+        return (evaluation, reply.receivedSequence)
     }
 
     /// Sends every Network and Console collection change to `requests` and
@@ -954,6 +976,11 @@ package final class WebInspectorContext {
 
     package var networkRequestChanges: AsyncStream<WebInspectorCollectionChange<NetworkRequest>> {
         networkRequestStore.changes
+    }
+
+    package func observeConsoleTranscript(_ observer: any ConsoleTranscriptObserver) {
+        consoleStore.transcriptObservers.add(observer)
+        observer.consoleMessagesDidChange(.inserted(consoleStore.messages))
     }
 
     package var consoleMessages: [ConsoleMessage] {
@@ -1145,6 +1172,26 @@ package final class WebInspectorContext {
         return runtimeAuthorityTargetID(for: WebInspectorTarget.ID(targetScopeRawValue)) == targetID
     }
 
+    func releaseRuntimeObjects(ownedBy owner: RuntimeModelStore.ObjectOwner) {
+        let removed = runtimeStore.unregisterObjects(owner: owner)
+        guard let page = currentPage, !removed.isEmpty else { return }
+        Task { [weak self] in
+            for object in removed {
+                guard let self else { return }
+                guard case let .remote(id) = object.id.storage,
+                      runtimeStore.object(for: object.id) == nil,
+                      (try? runtimeStore.validate(object.authority, pageGeneration: currentPageGeneration)) != nil else {
+                    continue
+                }
+                do {
+                    try await page.runtime.releaseObject(id)
+                } catch {
+                    WebInspectorDataKitLog.debug("Runtime.releaseObject failed during console cleanup.")
+                }
+            }
+        }
+    }
+
     private func releaseReturnedRuntimeObjects(
         _ objects: [Runtime.RemoteObject],
         authority: RuntimeObject.Authority
@@ -1155,6 +1202,7 @@ package final class WebInspectorContext {
         }
         let objectIDs = Set(objects.compactMap(\.id))
         for objectID in objectIDs {
+            guard runtimeStore.object(for: .init(remote: objectID)) == nil else { continue }
             // Object groups are target-local, so each scoped ID must route its
             // own cleanup. A retired target may reject cleanup; the authority
             // error remains the command result in that case.
@@ -1670,7 +1718,7 @@ package final class WebInspectorContext {
             case let .network(value):
                 apply(value)
             case let .console(value):
-                apply(value.event, targetID: value.targetID)
+                apply(value.event, targetID: value.targetID, receivedSequence: sequencedEvent.sequence)
             case let .runtime(value):
                 apply(value, targetID: target.id)
             case let .inspector(value):
@@ -2777,13 +2825,15 @@ extension WebInspectorContext {
 extension WebInspectorContext {
     func apply(
         _ event: Console.Event,
-        targetID: WebInspectorTarget.ID? = nil
+        targetID: WebInspectorTarget.ID? = nil,
+        receivedSequence: UInt64 = 0
     ) {
         consoleStore.apply(
             event,
             targetID: targetID,
             page: currentPage,
-            pageGeneration: currentPageGeneration
+            pageGeneration: currentPageGeneration,
+            receivedSequence: receivedSequence
         )
     }
 

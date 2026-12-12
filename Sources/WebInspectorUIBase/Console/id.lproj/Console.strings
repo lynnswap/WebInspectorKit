@@ -2,3 +2,5 @@
 "console.filter" = "Filter pesan";
 "console.empty" = "Belum ada pesan";
 "console.empty.filter" = "Tidak ada pesan yang cocok";
+"console.run" = "Jalankan JavaScript";
+"console.history" = "Riwayat perintah";

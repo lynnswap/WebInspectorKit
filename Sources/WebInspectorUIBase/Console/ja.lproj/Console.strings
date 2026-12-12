@@ -2,3 +2,5 @@
 "console.filter" = "メッセージを絞り込む";
 "console.empty" = "メッセージがありません";
 "console.empty.filter" = "一致するメッセージがありません";
+"console.run" = "JavaScriptを実行";
+"console.history" = "実行履歴";

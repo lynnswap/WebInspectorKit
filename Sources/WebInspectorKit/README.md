@@ -21,7 +21,7 @@ package for symbol-level details.
   split presentation.
 - `Tabs`: Public tab API, layout-specific display item projection, content
   cache, and content factory.
-- `WebInspectorUIConsole`: Live console output, message filtering, and copying.
+- `WebInspectorUIConsole`: Live console output, filtering, command history, and JavaScript evaluation.
 - `WebInspectorUIDOM`: Built-in DOM content and DOM-specific navigation items.
 - `WebInspectorUINetwork`: Built-in Network containers, request list, detail UI,
   and body previews, including syntax rendering.

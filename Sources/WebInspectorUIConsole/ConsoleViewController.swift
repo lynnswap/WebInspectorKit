@@ -1,20 +1,21 @@
 #if canImport(UIKit)
 import UIKit
 import WebInspectorDataKit
+import WebInspectorProxyKit
 import WebInspectorUIBase
 
 @MainActor
-package final class ConsoleViewController: UIViewController, UISearchResultsUpdating {
-    private let console: ConsoleInspector
-    private var messageTask: Task<Void, Never>?
+package final class ConsoleViewController: UIViewController, UISearchResultsUpdating, UISearchControllerDelegate, ConsoleTranscriptObserver {
+    private let context: WebInspectorContext
+    private var runtimes: [WebInspectorTarget.ID: RuntimeInspector] = [:]
+    private var evaluating: RuntimeInspector?
+    let prompt = ConsolePrompt()
+    private(set) var evaluationTask: Task<Void, Never>?
     let output = ConsoleOutputView()
-#if DEBUG
-    var didApplyChangeForTesting: (() -> Void)?
-#endif
     private let search = UISearchController(searchResultsController: nil)
 
     package init(context: WebInspectorContext) {
-        console = context.console
+        self.context = context
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -24,7 +25,7 @@ package final class ConsoleViewController: UIViewController, UISearchResultsUpda
     }
 
     isolated deinit {
-        messageTask?.cancel()
+        evaluating?.discardConsoleResults()
     }
 
     package override func viewDidLoad() {
@@ -44,29 +45,114 @@ package final class ConsoleViewController: UIViewController, UISearchResultsUpda
             table: "Console",
             bundle: WebInspectorUILocalization.bundle
         )
-        navigationItem.searchController = search
-        navigationItem.hidesSearchBarWhenScrolling = false
+        search.delegate = self
+        if #available(iOS 26.0, *) {
+            navigationItem.searchController = search
+            navigationItem.preferredSearchBarPlacement = .integratedButton
+            navigationItem.searchBarPlacementAllowsToolbarIntegration = false
+            navigationItem.rightBarButtonItem = navigationItem.searchBarPlacementBarButtonItem
+        } else {
+            navigationItem.rightBarButtonItem = UIBarButtonItem(
+                systemItem: .search,
+                primaryAction: UIAction { [weak self] _ in
+                    guard let self else { return }
+                    present(search, animated: true)
+                }
+            )
+        }
 
         output.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(output)
+        prompt.translatesAutoresizingMaskIntoConstraints = false
+        prompt.onSubmit = { [weak self] command in
+            self?.evaluate(command)
+        }
+        view.addSubview(prompt)
+        let safe = view.safeAreaLayoutGuide
+        let promptLimit = prompt.heightAnchor.constraint(lessThanOrEqualTo: output.heightAnchor, multiplier: 2.0 / 3.0)
+        promptLimit.priority = UILayoutPriority(998)
+        let minimumHeight = prompt.heightAnchor.constraint(greaterThanOrEqualToConstant: 40)
+        minimumHeight.priority = UILayoutPriority(999)
         NSLayoutConstraint.activate([
-            output.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
-            output.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
-            output.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-            output.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor)
+            output.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
+            output.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
+            output.topAnchor.constraint(equalTo: safe.topAnchor),
+            output.bottomAnchor.constraint(equalTo: prompt.topAnchor, constant: -8),
+            prompt.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 16),
+            prompt.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -16),
+            prompt.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor, constant: -8),
+            promptLimit,
+            minimumHeight
         ])
 
-        let changes = console.messageChanges
-        output.apply(.inserted(console.messages))
-        messageTask = Task { [weak self] in
-            for await change in changes {
-                guard let self, !Task.isCancelled else { return }
-                output.apply(change)
-#if DEBUG
-                didApplyChangeForTesting?()
-#endif
-            }
+        context.observeConsoleTranscript(self)
+    }
+
+    package func consoleMessagesDidChange(_ change: WebInspectorCollectionChange<ConsoleMessage>) {
+        if case .removedAll = change {
+            evaluating?.discardConsoleResults()
+            runtimes.removeAll()
+            endEvaluation()
         }
+        output.apply(change)
+    }
+
+    package func consoleDidClearEvaluations(for targetID: WebInspectorTarget.ID) {
+        guard let runtime = runtimes.removeValue(forKey: targetID) else { return }
+        output.removeEvaluations(from: runtime)
+        if evaluating === runtime {
+            runtime.discardConsoleResults()
+            endEvaluation()
+        }
+    }
+
+    private func endEvaluation() {
+        evaluating = nil
+        prompt.evaluating = false
+        evaluationTask = nil
+    }
+
+    private func evaluate(_ command: String) {
+        let target: WebInspectorContext.EvaluationTarget
+        do {
+            target = try context.evaluationTarget()
+        } catch {
+            output.append(.init(text: command, level: "›"), reveal: true)
+            output.append(.init(text: String(describing: error), level: "error"))
+            return
+        }
+        let runtime = runtimes[target.id] ?? RuntimeInspector(consoleContext: context)
+        runtimes[target.id] = runtime
+        evaluating = runtime
+        prompt.evaluating = true
+        output.append(.init(text: command, level: "›", runtime: runtime), reveal: true)
+        // Keep consuming a dispatched reply after dismissal so the runtime can release its handles.
+        evaluationTask = Task { [weak self, runtime] in
+            guard self?.evaluating === runtime else { return }
+            let line: ConsoleOutputView.Line
+            let boundary: UInt64?
+            do {
+                let (result, sequence) = try await runtime.evaluate(command, target: target)
+                boundary = sequence
+                line = .init(
+                    text: result.object.consoleDescription,
+                    level: result.isException ? "error" : "‹",
+                    value: result.object,
+                    runtime: runtime
+                )
+            } catch {
+                boundary = nil
+                line = .init(text: String(describing: error), level: "error", runtime: runtime)
+            }
+            guard let self, evaluating === runtime else { return }
+            output.append(line, afterEvent: boundary)
+            endEvaluation()
+        }
+    }
+
+    package func didDismissSearchController(_ searchController: UISearchController) {
+        searchController.searchBar.text = nil
+        output.filter = ""
     }
 
     package func updateSearchResults(for searchController: UISearchController) {

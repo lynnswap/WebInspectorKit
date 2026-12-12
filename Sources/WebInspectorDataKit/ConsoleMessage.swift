@@ -64,14 +64,16 @@ public final class ConsoleMessage: WebInspectorModel {
     /// The protocol timestamp for the message.
     public private(set) var timestamp: Double?
     let targetID: WebInspectorTarget.ID?
-
+    package let receivedSequence: UInt64
 
     init(
         id: ID,
         message: Console.Message,
         parameters: [RuntimeObject],
-        targetID: WebInspectorTarget.ID?
+        targetID: WebInspectorTarget.ID?,
+        receivedSequence: UInt64 = 0
     ) {
+        self.receivedSequence = receivedSequence
         self.id = id
         source = message.source
         level = message.level
@@ -175,8 +177,8 @@ private extension Runtime.RemoteObject {
     }
 }
 
-private extension Runtime.JSONValue {
-    static func numberText(_ number: Double) -> String {
+extension Runtime.JSONValue {
+    private static func numberText(_ number: Double) -> String {
         if number.isInfinite { return number.sign == .minus ? "-Infinity" : "Infinity" }
         if number.isNaN { return "NaN" }
         let value = String(number)

@@ -2,3 +2,5 @@
 "console.filter" = "Mesajları filtrele";
 "console.empty" = "Henüz mesaj yok";
 "console.empty.filter" = "Eşleşen mesaj yok";
+"console.run" = "JavaScript’i çalıştır";
+"console.history" = "Komut geçmişi";

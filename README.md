@@ -11,7 +11,7 @@ UIKit Web Inspector for `WKWebView`.
 
 - DOM tree browsing
 - Network request logging
-- Live JavaScript console with message filtering and copying
+- JavaScript console with live output and command history
 
 ## Requirements
 
@@ -95,9 +95,14 @@ tab when you include DOM.
 let controller = WebInspectorViewController(tabs: [.console, .network])
 ```
 
-In Console, filter by message text, level, or source URL. Touch and hold a
-message to copy it. Scroll up to read earlier output and return to the bottom
-to follow new messages.
+In Console, tap Search to filter by message text, level, or source URL. Touch
+and hold a message to copy it. Scroll up to read earlier output and return to
+the bottom to follow new messages.
+
+Enter JavaScript at the bottom of Console. Return inserts a new line. Tap the
+arrow or press Command-Return to run the expression in the selected Runtime
+context. Tap the history button to edit a previous command before running it
+again.
 
 You can also add a custom `WebInspectorTab`. Its view controller factory
 receives the same inspector as the built-in tabs.
