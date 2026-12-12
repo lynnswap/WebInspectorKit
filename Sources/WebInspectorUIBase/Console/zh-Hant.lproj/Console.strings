@@ -4,3 +4,9 @@
 "console.empty.filter" = "沒有相符的訊息";
 "console.run" = "執行 JavaScript";
 "console.history" = "指令記錄";
+"console.objects" = "物件";
+"console.object.unavailable" = "物件無法使用";
+"console.object.empty" = "沒有屬性或項目";
+"console.value.unavailable" = "值無法使用";
+"console.objects.more" = "載入更多";
+"console.objects.preview" = "最多預覽 100 個項目";

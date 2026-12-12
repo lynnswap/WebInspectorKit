@@ -4,3 +4,9 @@
 "console.empty.filter" = "一致するメッセージがありません";
 "console.run" = "JavaScriptを実行";
 "console.history" = "実行履歴";
+"console.objects" = "オブジェクト";
+"console.object.unavailable" = "オブジェクトを参照できません";
+"console.object.empty" = "プロパティや項目がありません";
+"console.value.unavailable" = "値を取得できません";
+"console.objects.more" = "さらに読み込む";
+"console.objects.preview" = "プレビューは最大100件です";

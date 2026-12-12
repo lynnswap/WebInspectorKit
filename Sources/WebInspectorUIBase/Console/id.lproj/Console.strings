@@ -4,3 +4,9 @@
 "console.empty.filter" = "Tidak ada pesan yang cocok";
 "console.run" = "Jalankan JavaScript";
 "console.history" = "Riwayat perintah";
+"console.objects" = "Objek";
+"console.object.unavailable" = "Objek tidak tersedia";
+"console.object.empty" = "Tidak ada properti atau entri";
+"console.value.unavailable" = "Nilai tidak tersedia";
+"console.objects.more" = "Muat Lainnya";
+"console.objects.preview" = "Pratinjau dibatasi hingga 100 entri";

@@ -4,3 +4,9 @@
 "console.empty.filter" = "没有匹配的消息";
 "console.run" = "运行 JavaScript";
 "console.history" = "命令历史记录";
+"console.objects" = "对象";
+"console.object.unavailable" = "对象不可用";
+"console.object.empty" = "没有属性或条目";
+"console.value.unavailable" = "值不可用";
+"console.objects.more" = "载入更多";
+"console.objects.preview" = "最多预览 100 个条目";

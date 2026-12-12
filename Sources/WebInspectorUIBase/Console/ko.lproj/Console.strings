@@ -4,3 +4,9 @@
 "console.empty.filter" = "일치하는 메시지 없음";
 "console.run" = "JavaScript 실행";
 "console.history" = "명령 기록";
+"console.objects" = "객체";
+"console.object.unavailable" = "객체를 사용할 수 없음";
+"console.object.empty" = "속성 또는 항목 없음";
+"console.value.unavailable" = "값을 사용할 수 없음";
+"console.objects.more" = "더 불러오기";
+"console.objects.preview" = "최대 100개 항목까지 미리 볼 수 있습니다";

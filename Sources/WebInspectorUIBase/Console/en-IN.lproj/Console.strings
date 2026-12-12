@@ -4,3 +4,9 @@
 "console.empty.filter" = "No matching messages";
 "console.run" = "Run JavaScript";
 "console.history" = "Command history";
+"console.objects" = "Objects";
+"console.object.unavailable" = "Object unavailable";
+"console.object.empty" = "No properties or entries";
+"console.value.unavailable" = "Value unavailable";
+"console.objects.more" = "Load More";
+"console.objects.preview" = "Preview limited to 100 entries";

@@ -9,20 +9,21 @@ final class ConsoleOutputView: UIScrollView, UIContextMenuInteractionDelegate {
     let textLayout = WebInspectorTextLayout()
     private lazy var viewport = WebInspectorTextViewport(textLayout: textLayout, textInsets: Self.padding)
     private let emptyLabel = UILabel()
+    var onInspect: (([RuntimeObject]) -> Void)?
 
     @MainActor
     struct Line {
         let message: ConsoleMessage?
         let text: String
         let level: String
-        let value: RuntimeObject?
+        let objects: [RuntimeObject]
         let runtime: RuntimeInspector?
 
         init(_ message: ConsoleMessage) {
             self.message = message
             text = message.textWithArguments
             level = message.level.rawValue
-            value = nil
+            objects = message.parameters.filter(\.isInspectable)
             runtime = nil
         }
 
@@ -30,7 +31,7 @@ final class ConsoleOutputView: UIScrollView, UIContextMenuInteractionDelegate {
             message = nil
             self.text = text
             self.level = level
-            self.value = value
+            objects = if let value, value.isInspectable { [value] } else { [] }
             self.runtime = runtime
         }
     }
@@ -56,6 +57,15 @@ final class ConsoleOutputView: UIScrollView, UIContextMenuInteractionDelegate {
         viewport.fragmentAccessibilityLabel = { fragment in
             (fragment.textElement as? NSTextParagraph)?.attributedString.string.trimmingCharacters(in: .newlines)
         }
+        viewport.fragmentAccessibilityAction = { [weak self] fragment in
+            guard let objects = self?.line(for: fragment)?.objects, !objects.isEmpty else { return nil }
+            return { [weak self] in
+                guard let inspect = self?.onInspect else { return false }
+                inspect(objects)
+                return true
+            }
+        }
+        addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(inspectLine)))
         addSubview(viewport)
         emptyLabel.font = .preferredFont(forTextStyle: .body)
         emptyLabel.textColor = .secondaryLabel
@@ -148,6 +158,12 @@ final class ConsoleOutputView: UIScrollView, UIContextMenuInteractionDelegate {
                 case "info", "›": .systemBlue
                 case "‹": .systemGreen
                 default: .secondaryLabel
+                }
+                if !line.objects.isEmpty {
+                    replacement.append(NSAttributedString(
+                        string: "▸ ",
+                        attributes: [.font: labelFont, .foregroundColor: UIColor.link]
+                    ))
                 }
                 let repeats = line.message?.repeatCount ?? 1
                 let count = repeats > 1 ? " ×\(repeats)" : ""
@@ -244,11 +260,20 @@ final class ConsoleOutputView: UIScrollView, UIContextMenuInteractionDelegate {
         updateSize()
     }
 
+    @objc private func inspectLine(_ recognizer: UITapGestureRecognizer) {
+        guard let objects = line(at: recognizer.location(in: viewport))?.objects, !objects.isEmpty else { return }
+        onInspect?(objects)
+    }
+
     private func line(at point: CGPoint) -> Line? {
         guard let fragment = textLayout.layoutManager.textLayoutFragment(for: point),
               fragment.layoutFragmentFrame.minY <= point.y, point.y < fragment.layoutFragmentFrame.maxY else {
             return nil
         }
+        return line(for: fragment)
+    }
+
+    private func line(for fragment: NSTextLayoutFragment) -> Line? {
         let location = textLayout.nsRange(for: fragment).location
         var lower = 0
         var upper = ends.count
@@ -268,12 +293,13 @@ final class ConsoleOutputView: UIScrollView, UIContextMenuInteractionDelegate {
         configurationForMenuAtLocation location: CGPoint
     ) -> UIContextMenuConfiguration? {
         guard let line = line(at: convert(location, to: viewport)) else { return nil }
+        let text = line.text
         return UIContextMenuConfiguration(actionProvider: { _ in
             UIMenu(children: [
                 UIAction(
                     title: String(localized: "Copy", bundle: WebInspectorUILocalization.bundle),
                     image: UIImage(systemName: "doc.on.doc")
-                ) { _ in UIPasteboard.general.string = line.text }
+                ) { _ in UIPasteboard.general.string = text }
             ])
         })
     }

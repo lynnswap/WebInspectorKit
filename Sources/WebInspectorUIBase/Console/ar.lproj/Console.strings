@@ -4,3 +4,9 @@
 "console.empty.filter" = "لا توجد رسائل مطابقة";
 "console.run" = "تشغيل JavaScript";
 "console.history" = "سجل الأوامر";
+"console.objects" = "الكائنات";
+"console.object.unavailable" = "الكائن غير متاح";
+"console.object.empty" = "لا توجد خصائص أو إدخالات";
+"console.value.unavailable" = "القيمة غير متاحة";
+"console.objects.more" = "تحميل المزيد";
+"console.objects.preview" = "تقتصر المعاينة على 100 إدخال";

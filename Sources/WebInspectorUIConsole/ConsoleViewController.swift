@@ -62,6 +62,11 @@ package final class ConsoleViewController: UIViewController, UISearchResultsUpda
         }
 
         output.translatesAutoresizingMaskIntoConstraints = false
+        output.onInspect = { [weak self] objects in
+            guard let self, let navigationController, navigationController.topViewController === self else { return }
+            let detail = ConsoleObjectViewController(objects: objects, context: context)
+            navigationController.pushViewController(detail, animated: true)
+        }
         view.addSubview(output)
         prompt.translatesAutoresizingMaskIntoConstraints = false
         prompt.onSubmit = { [weak self] command in

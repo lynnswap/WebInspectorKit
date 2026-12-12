@@ -4,3 +4,9 @@
 "console.empty.filter" = "Нет подходящих сообщений";
 "console.run" = "Выполнить JavaScript";
 "console.history" = "История команд";
+"console.objects" = "Объекты";
+"console.object.unavailable" = "Объект недоступен";
+"console.object.empty" = "Нет свойств или элементов";
+"console.value.unavailable" = "Значение недоступно";
+"console.objects.more" = "Загрузить ещё";
+"console.objects.preview" = "Предпросмотр ограничен 100 элементами";

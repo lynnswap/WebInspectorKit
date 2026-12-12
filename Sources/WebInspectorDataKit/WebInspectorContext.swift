@@ -1071,7 +1071,9 @@ package final class WebInspectorContext {
     }
 
     func properties(
-        for object: RuntimeObject
+        for object: RuntimeObject,
+        owner: RuntimeModelStore.ObjectOwner,
+        range: Range<Int>?
     ) async throws -> [RuntimeObject.Property] {
         let authority = try runtimeObjectAuthority(for: object)
         guard let proxyID = object.proxyID else {
@@ -1081,27 +1083,49 @@ package final class WebInspectorContext {
             throw WebInspectorProxyError.disconnected("WebInspectorDataKit has no current page target.")
         }
 
-        let descriptors = try await currentPage.runtime.properties(of: proxyID)
+        let descriptors = try await currentPage.runtime.propertyDescriptors(of: proxyID, range: range)
         try await validateRuntimeCommandResult(
             authority,
             object: object,
             returned: descriptors.flatMap(Self.runtimeRemoteObjects)
         )
-        return descriptors.map { descriptor in
+        return descriptors.compactMap { descriptor in
+            if descriptor.isInternal {
+                if case .presentation = owner, let value = descriptor.value, value.id != nil {
+                    _ = runtimeStore.registerObject(value, owner: owner, authority: authority)
+                }
+                return nil
+            }
             let remoteValue = descriptor.value
+            let text: String?
+            if case .presentation = owner {
+                // Accessor and symbol handles share the lifetime of this inspection, even when
+                // only the data property is shown. Never evaluate a getter for its display value.
+                for case let accessor? in [descriptor.get, descriptor.set, descriptor.symbol] where accessor.id != nil {
+                    _ = runtimeStore.registerObject(accessor, owner: owner, authority: authority)
+                }
+                text = remoteValue.map { value in
+                    if case let .string(string) = value.value { return String(reflecting: string) }
+                    return value.consoleText
+                }
+            } else {
+                text = remoteValue.flatMap { runtimeValueText(for: $0) }
+            }
             let childObject = remoteValue.flatMap { value in
-                value.id == nil ? nil : registerClientRuntimeObject(value, authority: authority)
+                value.id == nil ? nil : runtimeStore.registerObject(value, owner: owner, authority: authority)
             }
             return RuntimeObject.Property(
                 name: descriptor.name,
-                value: remoteValue.flatMap { runtimeValueText(for: $0) },
+                value: text,
                 object: childObject
             )
         }
     }
 
     func collectionEntries(
-        for object: RuntimeObject
+        for object: RuntimeObject,
+        owner: RuntimeModelStore.ObjectOwner,
+        range: Range<Int>?
     ) async throws -> [RuntimeObject.Entry] {
         let authority = try runtimeObjectAuthority(for: object)
         guard let proxyID = object.proxyID else {
@@ -1111,7 +1135,7 @@ package final class WebInspectorContext {
             throw WebInspectorProxyError.disconnected("WebInspectorDataKit has no current page target.")
         }
 
-        let entries = try await currentPage.runtime.collectionEntries(of: proxyID)
+        let entries = try await currentPage.runtime.collectionEntries(of: proxyID, range: range)
         try await validateRuntimeCommandResult(
             authority,
             object: object,
@@ -1119,8 +1143,8 @@ package final class WebInspectorContext {
         )
         return entries.map { entry in
             RuntimeObject.Entry(
-                key: entry.key.map { registerClientRuntimeObject($0, authority: authority) },
-                value: registerClientRuntimeObject(entry.value, authority: authority)
+                key: entry.key.map { runtimeStore.registerObject($0, owner: owner, authority: authority) },
+                value: runtimeStore.registerObject(entry.value, owner: owner, authority: authority)
             )
         }
     }
@@ -1134,13 +1158,6 @@ package final class WebInspectorContext {
         return authority
     }
 
-    private func registerClientRuntimeObject(
-        _ payload: Runtime.RemoteObject,
-        authority: RuntimeObject.Authority
-    ) -> RuntimeObject {
-        runtimeStore.registerObject(payload, owner: .client, authority: authority)
-    }
-
     private func validateRuntimeCommandResult(
         _ authority: RuntimeObject.Authority,
         object: RuntimeObject? = nil,
@@ -1152,6 +1169,14 @@ package final class WebInspectorContext {
                 runtimeRemoteObject($0, belongsTo: authority.targetID)
             }) else {
                 throw RuntimeModelStore.staleResultError
+            }
+            // WebKit allocates a distinct prototype handle for every class payload.
+            // DataKit exposes the class itself and never needs the extra handle.
+            let prototypes = Set(objects.compactMap(\.classPrototypeID))
+            if !prototypes.isEmpty {
+                Task { [weak self] in
+                    await self?.releaseReturnedRuntimeIDs(prototypes, authority: authority)
+                }
             }
         } catch {
             await releaseReturnedRuntimeObjects(
@@ -1196,11 +1221,19 @@ package final class WebInspectorContext {
         _ objects: [Runtime.RemoteObject],
         authority: RuntimeObject.Authority
     ) async {
+        var ids = Set(objects.compactMap(\.id))
+        ids.formUnion(objects.compactMap(\.classPrototypeID))
+        await releaseReturnedRuntimeIDs(ids, authority: authority)
+    }
+
+    private func releaseReturnedRuntimeIDs(
+        _ objectIDs: Set<Runtime.RemoteObject.ID>,
+        authority: RuntimeObject.Authority
+    ) async {
         guard currentPageGeneration == authority.pageGeneration,
               let page = currentPage else {
             return
         }
-        let objectIDs = Set(objects.compactMap(\.id))
         for objectID in objectIDs {
             guard runtimeStore.object(for: .init(remote: objectID)) == nil else { continue }
             // Object groups are target-local, so each scoped ID must route its

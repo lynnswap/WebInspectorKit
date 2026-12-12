@@ -352,7 +352,11 @@ public final class RuntimeInspector {
     /// - Throws: `WebInspectorProxyError.disconnected` when the object is no
     ///   longer currently registered.
     public func properties(of object: RuntimeObject) async throws -> [RuntimeObject.Property] {
-        try await context.properties(for: object)
+        try await properties(of: object, range: nil)
+    }
+
+    package func properties(of object: RuntimeObject, range: Range<Int>?) async throws -> [RuntimeObject.Property] {
+        try await context.properties(for: object, owner: owner, range: range)
     }
 
     /// Requests the entries of a remote collection object.
@@ -362,7 +366,11 @@ public final class RuntimeInspector {
     /// - Throws: `WebInspectorProxyError.disconnected` when the object is no
     ///   longer currently registered.
     public func collectionEntries(of object: RuntimeObject) async throws -> [RuntimeObject.Entry] {
-        try await context.collectionEntries(for: object)
+        try await collectionEntries(of: object, range: nil)
+    }
+
+    package func collectionEntries(of object: RuntimeObject, range: Range<Int>?) async throws -> [RuntimeObject.Entry] {
+        try await context.collectionEntries(for: object, owner: owner, range: range)
     }
 }
 

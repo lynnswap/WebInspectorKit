@@ -490,10 +490,15 @@ extension Runtime.GetPropertiesPayload: WebInspectorProxyCommandPayload {
     }
 
     package func parameters() throws -> ProtocolCommand.Parameters {
-        [
+        var parameters: ProtocolCommand.Parameters = [
             "objectId": object.unscopedRawValue,
             "ownProperties": ownProperties,
         ]
+        if let range {
+            parameters["fetchStart"] = range.lowerBound
+            parameters["fetchCount"] = range.count
+        }
+        return parameters
     }
 
     package static func decodeResult(from data: Data, targetScope: String?) throws -> [Runtime.PropertyDescriptor] {
@@ -528,7 +533,12 @@ extension Runtime.GetCollectionEntriesPayload: WebInspectorProxyCommandPayload {
     }
 
     package func parameters() throws -> ProtocolCommand.Parameters {
-        ["objectId": object.unscopedRawValue]
+        var parameters: ProtocolCommand.Parameters = ["objectId": object.unscopedRawValue]
+        if let range {
+            parameters["fetchStart"] = range.lowerBound
+            parameters["fetchCount"] = range.count
+        }
+        return parameters
     }
 
     package static func decodeResult(from data: Data, targetScope: String?) throws -> [Runtime.CollectionEntry] {
@@ -800,9 +810,16 @@ private struct RuntimeEvaluationResultPayload: Decodable {
 
 private struct RuntimePropertiesResultPayload: Decodable {
     var properties: [RuntimePropertyDescriptorPayload]
+    var internalProperties: [RuntimePropertyDescriptorPayload]?
 
     func proxyProperties(targetScopeRawValue: String?) -> [Runtime.PropertyDescriptor] {
-        properties.map { $0.proxyProperty(targetScopeRawValue: targetScopeRawValue) }
+        var result = properties.map { $0.proxyProperty(targetScopeRawValue: targetScopeRawValue) }
+        for property in internalProperties ?? [] {
+            var descriptor = property.proxyProperty(targetScopeRawValue: targetScopeRawValue)
+            descriptor.isInternal = true
+            result.append(descriptor)
+        }
+        return result
     }
 }
 

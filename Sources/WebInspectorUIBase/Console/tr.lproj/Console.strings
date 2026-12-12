@@ -4,3 +4,9 @@
 "console.empty.filter" = "Eşleşen mesaj yok";
 "console.run" = "JavaScript’i çalıştır";
 "console.history" = "Komut geçmişi";
+"console.objects" = "Nesneler";
+"console.object.unavailable" = "Nesne kullanılamıyor";
+"console.object.empty" = "Özellik veya girdi yok";
+"console.value.unavailable" = "Değer kullanılamıyor";
+"console.objects.more" = "Daha Fazla Yükle";
+"console.objects.preview" = "Önizleme 100 girdiyle sınırlı";
