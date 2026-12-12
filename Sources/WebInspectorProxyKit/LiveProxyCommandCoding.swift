@@ -82,8 +82,8 @@ extension DOM.GetAttributesPayload: WebInspectorProxyCommandPayload {
         ["nodeId": LiveProxyCommandEncoder.nodeIDValue(id)]
     }
 
-    package static func decodeResult(from data: Data, targetScope: String?) throws -> [DOM.Attribute] {
-        try decodeReply(DOMAttributesResult.self, from: data).proxyAttributes()
+    package static func decodeResult(from data: Data, targetScope: String?) throws -> DOM.Attributes {
+        try decodeReply(DOMAttributesResult.self, from: data).attributes.value
     }
 }
 
@@ -778,21 +778,7 @@ private struct OuterHTMLResult: Decodable {
 }
 
 private struct DOMAttributesResult: Decodable {
-    var attributes: [String]
-
-    func proxyAttributes() throws -> [DOM.Attribute] {
-        guard attributes.count.isMultiple(of: 2) else {
-            throw DecodingError.dataCorrupted(
-                DecodingError.Context(
-                    codingPath: [],
-                    debugDescription: "DOM.getAttributes returned an odd number of attribute entries."
-                )
-            )
-        }
-        return stride(from: 0, to: attributes.count, by: 2).map { index in
-            DOM.Attribute(name: attributes[index], value: attributes[index + 1])
-        }
-    }
+    let attributes: ProtocolDOMAttributes
 }
 
 private struct ResponseBodyResult: Decodable {

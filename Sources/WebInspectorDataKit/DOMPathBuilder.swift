@@ -117,7 +117,7 @@ private struct DOMPathBuilder {
             return (nodeName, true)
         }
 
-        if let idValue = attributeValue(named: "id", on: node),
+        if let idValue = node.attributes["id"],
             !idValue.isEmpty
         {
             return ("#\(escapedCSSIdentifier(idValue))", !nodeIsInsideEmbeddedDocument(node))
@@ -145,7 +145,7 @@ private struct DOMPathBuilder {
 
         var selector = nodeName
         if nodeName == "input",
-            let typeValue = attributeValue(named: "type", on: node),
+            let typeValue = node.attributes["type"],
             !typeValue.isEmpty,
             uniqueClasses.isEmpty
         {
@@ -266,7 +266,7 @@ private struct DOMPathBuilder {
     }
 
     private func classNames(for node: DOMTreeSnapshot.Node) -> [String] {
-        guard let classValue = attributeValue(named: "class", on: node) else {
+        guard let classValue = node.attributes["class"] else {
             return []
         }
         return
@@ -274,10 +274,6 @@ private struct DOMPathBuilder {
             .split(whereSeparator: \.isWhitespace)
             .map(String.init)
             .filter { !$0.isEmpty }
-    }
-
-    private func attributeValue(named name: String, on node: DOMTreeSnapshot.Node) -> String? {
-        node.attributeList.first(where: { $0.name == name })?.value
     }
 
     private func nodeIsInsideEmbeddedDocument(_ node: DOMTreeSnapshot.Node) -> Bool {

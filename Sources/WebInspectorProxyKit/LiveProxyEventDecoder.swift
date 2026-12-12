@@ -88,14 +88,14 @@ package enum LiveProxyEventDecoder {
             return .inspect(nodeID(params.nodeId))
         case "DOM.setChildNodes":
             let params = try decode(SetChildNodesParams.self, from: event)
-            let nodes = try params.nodes.map { try $0.proxyNode(targetScope: scope) }
+            let nodes = params.nodes.map { $0.proxyNode(targetScope: scope) }
             if params.parentId == "0", let root = nodes.first {
                 return .detachedRoot(root)
             }
             return .setChildNodes(parent: nodeID(params.parentId), nodes: nodes)
         case "DOM.childNodeInserted":
             let params = try decode(ChildNodeInsertedParams.self, from: event)
-            return try .childNodeInserted(
+            return .childNodeInserted(
                 parent: nodeID(params.parentNodeId),
                 previous: params.previousNodeId == "0" ? nil : nodeID(params.previousNodeId),
                 node: params.node.proxyNode(targetScope: scope)
@@ -120,13 +120,13 @@ package enum LiveProxyEventDecoder {
             return .characterDataModified(nodeID(params.nodeId), value: params.characterData)
         case "DOM.shadowRootPushed":
             let params = try decode(ShadowRootPushedParams.self, from: event)
-            return try .shadowRootPushed(host: nodeID(params.hostId), root: params.root.proxyNode(targetScope: scope))
+            return .shadowRootPushed(host: nodeID(params.hostId), root: params.root.proxyNode(targetScope: scope))
         case "DOM.shadowRootPopped":
             let params = try decode(ShadowRootPoppedParams.self, from: event)
             return .shadowRootPopped(host: nodeID(params.hostId), root: nodeID(params.rootId))
         case "DOM.pseudoElementAdded":
             let params = try decode(PseudoElementAddedParams.self, from: event)
-            return try .pseudoElementAdded(parent: nodeID(params.parentId), element: params.pseudoElement.proxyNode(targetScope: scope))
+            return .pseudoElementAdded(parent: nodeID(params.parentId), element: params.pseudoElement.proxyNode(targetScope: scope))
         case "DOM.pseudoElementRemoved":
             let params = try decode(PseudoElementRemovedParams.self, from: event)
             return .pseudoElementRemoved(parent: nodeID(params.parentId), element: nodeID(params.pseudoElementId))

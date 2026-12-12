@@ -33,7 +33,7 @@ func domEventsPopulateRootAndPreserveChildIdentity() async throws {
                 nodeType: 1,
                 nodeName: "DIV",
                 localName: "div",
-                attributes: ["class": "before"],
+                attributes: ["class": "before", "id": "card"],
                 childNodeCount: 0
             )
         ]),
@@ -47,6 +47,10 @@ func domEventsPopulateRootAndPreserveChildIdentity() async throws {
         target: target
     )
     try await waitUntil { child.attributes["class"] == "after" }
+    #expect(child.attributes.map(\.name) == ["class", "id"])
+    await runtime.backend.emit(.attributeRemoved(childID, name: "class"), target: target)
+    try await waitUntil { child.attributes["class"] == nil }
+    #expect(child.attributes == ["id": "card"])
     #expect(context.dom.node(for: child.id) === child)
 
     await runtime.backend.emit(
@@ -159,24 +163,21 @@ func domTreeSnapshotBuildsSelectorAndXPathFromDataKitProjection() async throws {
                                 nodeType: 1,
                                 nodeName: "DIV",
                                 localName: "div",
-                                attributes: ["class": "card"],
-                                attributeList: [DOM.Attribute(name: "class", value: "card")]
+                                attributes: ["class": "card"]
                             ),
                             DOM.Node(
                                 id: featuredCardID,
                                 nodeType: 1,
                                 nodeName: "DIV",
                                 localName: "div",
-                                attributes: ["class": "card featured"],
-                                attributeList: [DOM.Attribute(name: "class", value: "card featured")]
+                                attributes: ["class": "card featured"]
                             ),
                             DOM.Node(
                                 id: inputID,
                                 nodeType: 1,
                                 nodeName: "INPUT",
                                 localName: "input",
-                                attributes: ["type": "search"],
-                                attributeList: [DOM.Attribute(name: "type", value: "search")]
+                                attributes: ["type": "search"]
                             ),
                             DOM.Node(id: textID, nodeType: 3, nodeName: "#text", nodeValue: "hello"),
                         ]
@@ -229,15 +230,13 @@ func domCommandsDispatchThroughDataKitContext() async throws {
                                 nodeName: "DIV",
                                 localName: "div",
                                 attributes: ["class": "card"],
-                                attributeList: [DOM.Attribute(name: "class", value: "card")],
                                 children: [
                                     DOM.Node(
                                         id: childID,
                                         nodeType: 1,
                                         nodeName: "SPAN",
                                         localName: "span",
-                                        attributes: ["id": "title"],
-                                        attributeList: [DOM.Attribute(name: "id", value: "title")]
+                                        attributes: ["id": "title"]
                                     )
                                 ]
                             )
@@ -1623,11 +1622,7 @@ func domTreeControllerSnapshotIncludesRecursiveDOMAssociations() async throws {
                     frameID: FrameID("child-frame"),
                     documentURL: "https://example.test/frame",
                     baseURL: "https://example.test/",
-                    attributes: ["data-second": "2", "src": "/frame"],
-                    attributeList: [
-                        DOM.Attribute(name: "src", value: "/frame"),
-                        DOM.Attribute(name: "data-second", value: "2"),
-                    ],
+                    attributes: ["src": "/frame", "data-second": "2"],
                     children: [
                         DOM.Node(id: ignoredIframeChildID, nodeType: 1, nodeName: "SPAN", localName: "span")
                     ],
@@ -1710,7 +1705,7 @@ func domTreeControllerSnapshotIncludesRecursiveDOMAssociations() async throws {
     #expect(iframe.documentURL == "https://example.test/frame")
     #expect(iframe.baseURL == "https://example.test/")
     #expect(iframe.attributes["src"] == "/frame")
-    #expect(iframe.attributeList.map(\.name) == ["src", "data-second"])
+    #expect(iframe.attributes.map(\.name) == ["src", "data-second"])
     #expect(iframe.contentDocumentID == DOMNode.ID(frameDocumentID))
     #expect(templateContent.kind == DOMNode.Kind.documentFragment)
     #expect(shadowRoot.shadowRootType == DOM.ShadowRootType.open)

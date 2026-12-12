@@ -63,7 +63,6 @@ package enum DOMPreviewFixtures {
                     nodeName: "HTML",
                     localName: "html",
                     attributes: ["lang": "en"],
-                    attributeList: [DOM.Attribute(name: "lang", value: "en")],
                     childNodeCount: 2,
                     children: [
                         DOM.Node(
@@ -87,9 +86,6 @@ package enum DOMPreviewFixtures {
                             nodeName: "BODY",
                             localName: "body",
                             attributes: ["class": "logged-in env-production"],
-                            attributeList: [
-                                DOM.Attribute(name: "class", value: "logged-in env-production"),
-                            ],
                             childNodeCount: 4,
                             children: [
                                 DOM.Node(
@@ -100,10 +96,6 @@ package enum DOMPreviewFixtures {
                                     attributes: [
                                         "id": "start-of-content",
                                         "data-testid": "cellInnerDiv",
-                                    ],
-                                    attributeList: [
-                                        DOM.Attribute(name: "id", value: "start-of-content"),
-                                        DOM.Attribute(name: "data-testid", value: "cellInnerDiv"),
                                     ]
                                 ),
                                 DOM.Node(
@@ -118,10 +110,7 @@ package enum DOMPreviewFixtures {
                                             nodeType: 1,
                                             nodeName: "SPAN",
                                             localName: "span",
-                                            attributes: ["id": "nested-child"],
-                                            attributeList: [
-                                                DOM.Attribute(name: "id", value: "nested-child"),
-                                            ]
+                                            attributes: ["id": "nested-child"]
                                         ),
                                     ]
                                 ),

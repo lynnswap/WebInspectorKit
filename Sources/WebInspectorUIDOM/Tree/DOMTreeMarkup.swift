@@ -2,6 +2,7 @@
 import WebInspectorUIBase
 import Foundation
 import WebInspectorDataKit
+import WebInspectorProxyKit
 
 extension DOMTreeTextView {
     struct Markup: Sendable {
@@ -263,7 +264,7 @@ extension DOMTreeTextView {
             }
         }
 
-        private static func append(attribute: DOMNode.Attribute, to markup: inout DOMTreeTextView.Markup) {
+        private static func append(attribute: DOM.Attribute, to markup: inout DOMTreeTextView.Markup) {
             let name = attribute.name.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !name.isEmpty else {
                 return
@@ -338,7 +339,7 @@ extension DOMTreeTextView {
             return markup
         }
 
-        private static func isBooleanAttribute(_ attribute: DOMNode.Attribute) -> Bool {
+        private static func isBooleanAttribute(_ attribute: DOM.Attribute) -> Bool {
             attribute.value.isEmpty && booleanAttributeNames.contains(attribute.name.lowercased())
         }
 

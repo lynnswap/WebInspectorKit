@@ -237,10 +237,6 @@ private func menuFixtureDocument() -> DOM.Node {
                                 attributes: [
                                     "id": "start-of-content",
                                     "data-testid": "cellInnerDiv",
-                                ],
-                                attributeList: [
-                                    DOM.Attribute(name: "id", value: "start-of-content"),
-                                    DOM.Attribute(name: "data-testid", value: "cellInnerDiv"),
                                 ]
                             ),
                             DOM.Node(
@@ -248,8 +244,7 @@ private func menuFixtureDocument() -> DOM.Node {
                                 nodeType: 1,
                                 nodeName: "INPUT",
                                 localName: "input",
-                                attributes: ["disabled": ""],
-                                attributeList: [DOM.Attribute(name: "disabled", value: "")]
+                                attributes: ["disabled": ""]
                             ),
                         ]
                     ),

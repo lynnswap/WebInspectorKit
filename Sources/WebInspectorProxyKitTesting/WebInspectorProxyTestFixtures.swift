@@ -17,8 +17,7 @@ public enum WebInspectorProxyTestFixtures {
         nodeValue: String = "",
         documentURL: String? = nil,
         baseURL: String? = nil,
-        attributes: [String: String] = [:],
-        attributeList: [DOM.Attribute]? = nil,
+        attributes: DOM.Attributes = [:],
         childNodeCount: Int = 0,
         children: [DOM.Node]? = nil
     ) -> DOM.Node {
@@ -31,7 +30,6 @@ public enum WebInspectorProxyTestFixtures {
             documentURL: documentURL,
             baseURL: baseURL,
             attributes: attributes,
-            attributeList: attributeList,
             childNodeCount: childNodeCount,
             children: children
         )

@@ -127,6 +127,21 @@ task after the request is recorded no longer restores the earlier state. To
 undo a request, call `setElementPickerEnabled(_:)` again with the state you
 want.
 
+### DOM attributes
+
+`DOM.Node`, `DOMNode` and `DOMTreeSnapshot.Node` now expose a single
+`attributes` collection. Use `node.attributes["class"]` for lookup and
+`node.attributes.map(\.name)` for names in document order. Lookup takes
+linear time. If WebKit reports a name twice, iteration includes both entries
+and lookup returns the first value.
+
+Replace `DOMNode.Attribute` with `DOM.Attribute`. The ProxyKit command
+`attributes(of:)` returns `DOM.Attributes`. Pass a dictionary literal in
+the desired order to `attributes:` when building a node or a test fixture.
+For an existing array of `DOM.Attribute`, replace `attributeList: list`
+with `attributes: DOM.Attributes(list)` and remove the separate dictionary.
+Import `WebInspectorProxyKit` to name these types explicitly.
+
 ### Queries and fetched results become ordered collections
 
 `NetworkRequestQuery`, `ConsoleMessageQuery`, `WebInspectorFetchedResults`,
