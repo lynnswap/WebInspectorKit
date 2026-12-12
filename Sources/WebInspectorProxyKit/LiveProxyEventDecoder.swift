@@ -76,20 +76,20 @@ package enum LiveProxyEventDecoder {
     }
 
     private static func domEvent(from event: ProtocolEvent, scope: String?) throws -> DOM.Event {
-        func nodeID(_ value: String) -> DOM.Node.ID {
-            DOM.Node.ID(value, scopedToTargetRawValue: scope)
+        func nodeID(_ value: ProtocolIdentifier) -> DOM.Node.ID {
+            DOM.Node.ID(value.stringValue, scopedToTargetRawValue: scope)
         }
 
         switch event.method {
         case "DOM.documentUpdated":
             return .documentUpdated
         case "DOM.inspect":
-            let params = try decode(DOMInspectParams.self, from: event)
+            let params = try decode(DOMNodeIDPayload.self, from: event)
             return .inspect(nodeID(params.nodeId))
         case "DOM.setChildNodes":
             let params = try decode(SetChildNodesParams.self, from: event)
             let nodes = params.nodes.map { $0.proxyNode(targetScope: scope) }
-            if params.parentId == "0", let root = nodes.first {
+            if params.parentId.stringValue == "0", let root = nodes.first {
                 return .detachedRoot(root)
             }
             return .setChildNodes(parent: nodeID(params.parentId), nodes: nodes)
@@ -97,7 +97,7 @@ package enum LiveProxyEventDecoder {
             let params = try decode(ChildNodeInsertedParams.self, from: event)
             return .childNodeInserted(
                 parent: nodeID(params.parentNodeId),
-                previous: params.previousNodeId == "0" ? nil : nodeID(params.previousNodeId),
+                previous: params.previousNodeId.stringValue == "0" ? nil : nodeID(params.previousNodeId),
                 node: params.node.proxyNode(targetScope: scope)
             )
         case "DOM.childNodeRemoved":
@@ -131,7 +131,7 @@ package enum LiveProxyEventDecoder {
             let params = try decode(PseudoElementRemovedParams.self, from: event)
             return .pseudoElementRemoved(parent: nodeID(params.parentId), element: nodeID(params.pseudoElementId))
         case "DOM.willDestroyDOMNode":
-            let params = try decode(WillDestroyDOMNodeParams.self, from: event)
+            let params = try decode(DOMNodeIDPayload.self, from: event)
             return .willDestroyDOMNode(nodeID(params.nodeId))
         default:
             return .unknown(rawEvent(from: event))
@@ -142,7 +142,7 @@ package enum LiveProxyEventDecoder {
         switch event.method {
         case "Inspector.inspect":
             let params = try decode(InspectorInspectParams.self, from: event)
-            return .inspect(params.object.proxyObject, hints: params.hints?.proxyValue)
+            return .inspect(params.object.proxyObject, hints: params.hints)
         default:
             return .unknown(rawEvent(from: event))
         }
@@ -162,8 +162,8 @@ package enum LiveProxyEventDecoder {
         case "CSS.mediaQueryResultChanged":
             return .mediaQueryResultChanged
         case "CSS.nodeLayoutFlagsChanged":
-            let params = try decode(NodeLayoutFlagsChangedParams.self, from: event)
-            return .nodeLayoutFlagsChanged(DOM.Node.ID(params.nodeId, scopedToTargetRawValue: scope))
+            let params = try decode(DOMNodeIDPayload.self, from: event)
+            return .nodeLayoutFlagsChanged(DOM.Node.ID(params.nodeId.stringValue, scopedToTargetRawValue: scope))
         default:
             return .unknown(rawEvent(from: event))
         }
@@ -319,7 +319,7 @@ package enum LiveProxyEventDecoder {
         case "Runtime.executionContextDestroyed":
             let params = try decode(ExecutionContextDestroyedParams.self, from: event)
             return .executionContextDestroyed(
-                Runtime.ExecutionContext.ID(params.executionContextId, scopedToTargetRawValue: scope)
+                Runtime.ExecutionContext.ID(params.executionContextId.stringValue, scopedToTargetRawValue: scope)
             )
         case "Runtime.executionContextsCleared":
             return .executionContextsCleared(target: scope.map(WebInspectorTarget.ID.init) ?? targetID)
@@ -381,244 +381,70 @@ private struct PageFramePayload: Decodable {
     }
 }
 
-private struct DOMInspectParams: Decodable {
-    var nodeId: String
-
-    private enum CodingKeys: String, CodingKey {
-        case nodeId
-    }
-
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        nodeId = try container.decodeStringOrInteger(forKey: .nodeId)
-    }
-}
-
 private struct SetChildNodesParams: Decodable {
-    var parentId: String
-    var nodes: [ProtocolDOMNodePayload]
-
-    private enum CodingKeys: String, CodingKey {
-        case parentId
-        case nodes
-    }
-
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        parentId = try container.decodeStringOrInteger(forKey: .parentId)
-        nodes = try container.decode([ProtocolDOMNodePayload].self, forKey: .nodes)
-    }
+    let parentId: ProtocolIdentifier
+    let nodes: [ProtocolDOMNodePayload]
 }
 
 private struct ChildNodeInsertedParams: Decodable {
-    var parentNodeId: String
-    var previousNodeId: String
-    var node: ProtocolDOMNodePayload
-
-    private enum CodingKeys: String, CodingKey {
-        case parentNodeId
-        case previousNodeId
-        case node
-    }
-
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        parentNodeId = try container.decodeStringOrInteger(forKey: .parentNodeId)
-        previousNodeId = try container.decodeStringOrInteger(forKey: .previousNodeId)
-        node = try container.decode(ProtocolDOMNodePayload.self, forKey: .node)
-    }
+    let parentNodeId: ProtocolIdentifier
+    let previousNodeId: ProtocolIdentifier
+    let node: ProtocolDOMNodePayload
 }
 
 private struct ChildNodeRemovedParams: Decodable {
-    var parentNodeId: String
-    var nodeId: String
-
-    private enum CodingKeys: String, CodingKey {
-        case parentNodeId
-        case nodeId
-    }
-
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        parentNodeId = try container.decodeStringOrInteger(forKey: .parentNodeId)
-        nodeId = try container.decodeStringOrInteger(forKey: .nodeId)
-    }
+    let parentNodeId: ProtocolIdentifier
+    let nodeId: ProtocolIdentifier
 }
 
 private struct ChildNodeCountUpdatedParams: Decodable {
-    var nodeId: String
-    var childNodeCount: Int
-
-    private enum CodingKeys: String, CodingKey {
-        case nodeId
-        case childNodeCount
-    }
-
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        nodeId = try container.decodeStringOrInteger(forKey: .nodeId)
-        childNodeCount = try container.decode(Int.self, forKey: .childNodeCount)
-    }
+    let nodeId: ProtocolIdentifier
+    let childNodeCount: Int
 }
 
 private struct AttributeModifiedParams: Decodable {
-    var nodeId: String
-    var name: String
-    var value: String
-
-    private enum CodingKeys: String, CodingKey {
-        case nodeId
-        case name
-        case value
-    }
-
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        nodeId = try container.decodeStringOrInteger(forKey: .nodeId)
-        name = try container.decode(String.self, forKey: .name)
-        value = try container.decode(String.self, forKey: .value)
-    }
+    let nodeId: ProtocolIdentifier
+    let name: String
+    let value: String
 }
 
 private struct AttributeRemovedParams: Decodable {
-    var nodeId: String
-    var name: String
-
-    private enum CodingKeys: String, CodingKey {
-        case nodeId
-        case name
-    }
-
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        nodeId = try container.decodeStringOrInteger(forKey: .nodeId)
-        name = try container.decode(String.self, forKey: .name)
-    }
+    let nodeId: ProtocolIdentifier
+    let name: String
 }
 
 private struct InlineStyleInvalidatedParams: Decodable {
-    var nodeIds: [String]
-
-    private enum CodingKeys: String, CodingKey {
-        case nodeIds
-    }
-
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        let values = try container.decode([FlexibleStringPayload].self, forKey: .nodeIds)
-        nodeIds = values.map(\.stringValue)
-    }
-}
-
-private struct FlexibleStringPayload: Decodable {
-    var stringValue: String
-
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.singleValueContainer()
-        if let string = try? container.decode(String.self) {
-            stringValue = string
-        } else {
-            stringValue = String(try container.decode(Int.self))
-        }
-    }
+    let nodeIds: [ProtocolIdentifier]
 }
 
 private struct CharacterDataModifiedParams: Decodable {
-    var nodeId: String
-    var characterData: String
-
-    private enum CodingKeys: String, CodingKey {
-        case nodeId
-        case characterData
-    }
-
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        nodeId = try container.decodeStringOrInteger(forKey: .nodeId)
-        characterData = try container.decode(String.self, forKey: .characterData)
-    }
+    let nodeId: ProtocolIdentifier
+    let characterData: String
 }
 
 private struct ShadowRootPushedParams: Decodable {
-    var hostId: String
-    var root: ProtocolDOMNodePayload
-
-    private enum CodingKeys: String, CodingKey {
-        case hostId
-        case root
-    }
-
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        hostId = try container.decodeStringOrInteger(forKey: .hostId)
-        root = try container.decode(ProtocolDOMNodePayload.self, forKey: .root)
-    }
+    let hostId: ProtocolIdentifier
+    let root: ProtocolDOMNodePayload
 }
 
 private struct ShadowRootPoppedParams: Decodable {
-    var hostId: String
-    var rootId: String
-
-    private enum CodingKeys: String, CodingKey {
-        case hostId
-        case rootId
-    }
-
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        hostId = try container.decodeStringOrInteger(forKey: .hostId)
-        rootId = try container.decodeStringOrInteger(forKey: .rootId)
-    }
+    let hostId: ProtocolIdentifier
+    let rootId: ProtocolIdentifier
 }
 
 private struct PseudoElementAddedParams: Decodable {
-    var parentId: String
-    var pseudoElement: ProtocolDOMNodePayload
-
-    private enum CodingKeys: String, CodingKey {
-        case parentId
-        case pseudoElement
-    }
-
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        parentId = try container.decodeStringOrInteger(forKey: .parentId)
-        pseudoElement = try container.decode(ProtocolDOMNodePayload.self, forKey: .pseudoElement)
-    }
+    let parentId: ProtocolIdentifier
+    let pseudoElement: ProtocolDOMNodePayload
 }
 
 private struct PseudoElementRemovedParams: Decodable {
-    var parentId: String
-    var pseudoElementId: String
-
-    private enum CodingKeys: String, CodingKey {
-        case parentId
-        case pseudoElementId
-    }
-
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        parentId = try container.decodeStringOrInteger(forKey: .parentId)
-        pseudoElementId = try container.decodeStringOrInteger(forKey: .pseudoElementId)
-    }
-}
-
-private struct WillDestroyDOMNodeParams: Decodable {
-    var nodeId: String
-
-    private enum CodingKeys: String, CodingKey {
-        case nodeId
-    }
-
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        nodeId = try container.decodeStringOrInteger(forKey: .nodeId)
-    }
+    let parentId: ProtocolIdentifier
+    let pseudoElementId: ProtocolIdentifier
 }
 
 private struct InspectorInspectParams: Decodable {
     var object: RuntimeRemoteObjectPayload
-    var hints: RuntimeJSONValuePayload?
+    var hints: Runtime.JSONValue?
 }
 
 private struct StyleSheetChangedParams: Decodable {
@@ -631,19 +457,6 @@ private struct StyleSheetRemovedParams: Decodable {
 
 private struct StyleSheetAddedParams: Decodable {
     var header: StyleSheetHeaderPayload
-}
-
-private struct NodeLayoutFlagsChangedParams: Decodable {
-    var nodeId: String
-
-    private enum CodingKeys: String, CodingKey {
-        case nodeId
-    }
-
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        nodeId = try container.decodeStringOrInteger(forKey: .nodeId)
-    }
 }
 
 private struct StyleSheetHeaderPayload: Decodable {
@@ -755,7 +568,7 @@ private struct InitiatorPayload: Decodable {
             nodeId = nil
             return
         }
-        let rawNodeID = try container.decodeStringOrInteger(forKey: .nodeId)
+        let rawNodeID = try container.decode(ProtocolIdentifier.self, forKey: .nodeId).stringValue
         guard let numericNodeID = Int64(rawNodeID) else {
             throw DecodingError.dataCorruptedError(
                 forKey: .nodeId,
@@ -1051,42 +864,18 @@ private struct ExecutionContextCreatedParams: Decodable {
 }
 
 private struct ExecutionContextDestroyedParams: Decodable {
-    var executionContextId: String
-
-    private enum CodingKeys: String, CodingKey {
-        case executionContextId
-    }
-
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        executionContextId = try container.decodeStringOrInteger(forKey: .executionContextId)
-    }
+    let executionContextId: ProtocolIdentifier
 }
 
 private struct ExecutionContextPayload: Decodable {
-    var id: String
-    var name: String?
-    var frameId: String?
-    var type: String?
-
-    private enum CodingKeys: String, CodingKey {
-        case id
-        case name
-        case frameId
-        case type
-    }
-
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = try container.decodeStringOrInteger(forKey: .id)
-        name = try container.decodeIfPresent(String.self, forKey: .name)
-        frameId = try container.decodeIfPresent(String.self, forKey: .frameId)
-        type = try container.decodeIfPresent(String.self, forKey: .type)
-    }
+    let id: ProtocolIdentifier
+    let name: String?
+    let frameId: String?
+    let type: String?
 
     func proxyContext(scope: String?) -> Runtime.ExecutionContext {
         Runtime.ExecutionContext(
-            id: Runtime.ExecutionContext.ID(id, scopedToTargetRawValue: scope),
+            id: Runtime.ExecutionContext.ID(id.stringValue, scopedToTargetRawValue: scope),
             name: name ?? "",
             frameID: frameId.map(FrameID.init),
             kind: Runtime.ContextKind(rawProtocolValue: type)
@@ -1100,7 +889,7 @@ struct RuntimeRemoteObjectPayload: Decodable {
     var subtype: String?
     var className: String?
     var description: String?
-    var value: RuntimeJSONValuePayload?
+    var value: Runtime.JSONValue?
     var size: Int?
     var preview: ObjectPreviewPayload?
 
@@ -1115,7 +904,7 @@ struct RuntimeRemoteObjectPayload: Decodable {
             subtype: subtype.map(Runtime.Subtype.init(rawValue:)),
             className: className,
             description: description,
-            value: value?.proxyValue,
+            value: value,
             size: size,
             preview: preview?.proxyPreview
         )
@@ -1161,53 +950,6 @@ struct EntryPreviewPayload: Decodable {
 
     var proxyEntry: Runtime.EntryPreview {
         Runtime.EntryPreview(key: key?.description, value: value?.description)
-    }
-}
-
-indirect enum RuntimeJSONValuePayload: Decodable {
-    case string(String)
-    case number(Double)
-    case bool(Bool)
-    case null
-    case array([RuntimeJSONValuePayload])
-    case object([String: RuntimeJSONValuePayload])
-
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.singleValueContainer()
-        if container.decodeNil() {
-            self = .null
-        } else if let value = try? container.decode(Bool.self) {
-            self = .bool(value)
-        } else if let value = try? container.decode(Int.self) {
-            self = .number(Double(value))
-        } else if let value = try? container.decode(Double.self) {
-            self = .number(value)
-        } else if let value = try? container.decode(String.self) {
-            self = .string(value)
-        } else if let value = try? container.decode([RuntimeJSONValuePayload].self) {
-            self = .array(value)
-        } else if let value = try? container.decode([String: RuntimeJSONValuePayload].self) {
-            self = .object(value)
-        } else {
-            throw DecodingError.dataCorruptedError(in: container, debugDescription: "Unsupported JSON value.")
-        }
-    }
-
-    var proxyValue: Runtime.JSONValue {
-        switch self {
-        case let .string(value):
-            .string(value)
-        case let .number(value):
-            .number(value)
-        case let .bool(value):
-            .bool(value)
-        case .null:
-            .null
-        case let .array(value):
-            .array(value.map(\.proxyValue))
-        case let .object(value):
-            .object(value.mapValues(\.proxyValue))
-        }
     }
 }
 

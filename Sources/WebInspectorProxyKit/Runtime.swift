@@ -233,8 +233,8 @@ public enum Runtime {
         }
     }
 
-    /// JSON-compatible primitive value carried inline by Runtime payloads.
-    public indirect enum JSONValue: Equatable, Sendable {
+    /// A JSON value carried inline by Runtime payloads.
+    public enum JSONValue: Decodable, Equatable, Sendable {
         /// A string value.
         case string(String)
 
@@ -252,6 +252,24 @@ public enum Runtime {
 
         /// An object value.
         case object([String: JSONValue])
+
+        /// Decodes a JSON value, including nested arrays and objects.
+        public init(from decoder: any Decoder) throws {
+            let container = try decoder.singleValueContainer()
+            if container.decodeNil() {
+                self = .null
+            } else if let value = try? container.decode(Bool.self) {
+                self = .bool(value)
+            } else if let value = try? container.decode(Double.self) {
+                self = .number(value)
+            } else if let value = try? container.decode(String.self) {
+                self = .string(value)
+            } else if let value = try? container.decode([JSONValue].self) {
+                self = .array(value)
+            } else {
+                self = .object(try container.decode([String: JSONValue].self))
+            }
+        }
     }
 
     /// Result of evaluating a JavaScript expression.

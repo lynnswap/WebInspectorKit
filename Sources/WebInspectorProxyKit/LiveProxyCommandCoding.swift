@@ -11,7 +11,7 @@ extension DOM.GetDocumentPayload: WebInspectorProxyCommandPayload {
     package static var method: String { "getDocument" }
 
     package static func decodeResult(from data: Data, targetScope: String?) throws -> DOM.Node {
-        try decodeReply(DocumentResult.self, from: data).root.proxyNode()
+        try liveProxyDecode(DocumentResult.self, from: data).root.proxyNode()
     }
 }
 
@@ -45,11 +45,8 @@ extension DOM.RequestNodePayload: WebInspectorProxyCommandPayload {
     }
 
     package static func decodeResult(from data: Data, targetScope: String?) throws -> DOM.Node.ID {
-        let nodeID = try decodeReply(RequestNodeResult.self, from: data).nodeId
-        if let targetScope {
-            return DOM.Node.ID(nodeID, scopedToTargetRawValue: targetScope)
-        }
-        return DOM.Node.ID(nodeID)
+        let nodeID = try liveProxyDecode(DOMNodeIDPayload.self, from: data).nodeId
+        return DOM.Node.ID(nodeID.stringValue, scopedToTargetRawValue: targetScope)
     }
 }
 
@@ -66,7 +63,7 @@ extension DOM.GetOuterHTMLPayload: WebInspectorProxyCommandPayload {
     }
 
     package static func decodeResult(from data: Data, targetScope: String?) throws -> String {
-        try decodeReply(OuterHTMLResult.self, from: data).outerHTML
+        try liveProxyDecode(OuterHTMLResult.self, from: data).outerHTML
     }
 }
 
@@ -83,7 +80,7 @@ extension DOM.GetAttributesPayload: WebInspectorProxyCommandPayload {
     }
 
     package static func decodeResult(from data: Data, targetScope: String?) throws -> DOM.Attributes {
-        try decodeReply(DOMAttributesResult.self, from: data).attributes.value
+        try liveProxyDecode(DOMAttributesResult.self, from: data).attributes.value
     }
 }
 
@@ -252,7 +249,7 @@ extension CSS.GetMatchedStylesForNodePayload: WebInspectorProxyCommandPayload {
     }
 
     package static func decodeResult(from data: Data, targetScope: String?) throws -> CSS.MatchedStyles {
-        try decodeReply(CSSMatchedStylesResult.self, from: data)
+        try liveProxyDecode(CSSMatchedStylesResult.self, from: data)
             .proxyMatchedStyles(targetScopeRawValue: targetScope)
     }
 }
@@ -270,7 +267,7 @@ extension CSS.GetComputedStyleForNodePayload: WebInspectorProxyCommandPayload {
     }
 
     package static func decodeResult(from data: Data, targetScope: String?) throws -> [CSS.ComputedProperty] {
-        try decodeReply(CSSComputedStyleResult.self, from: data).computedStyle.map(\.proxyProperty)
+        try liveProxyDecode(CSSComputedStyleResult.self, from: data).computedStyle.map(\.proxyProperty)
     }
 }
 
@@ -287,7 +284,7 @@ extension CSS.GetInlineStylesForNodePayload: WebInspectorProxyCommandPayload {
     }
 
     package static func decodeResult(from data: Data, targetScope: String?) throws -> CSS.InlineStyles {
-        try decodeReply(CSSInlineStylesResult.self, from: data)
+        try liveProxyDecode(CSSInlineStylesResult.self, from: data)
             .proxyInlineStyles(targetScopeRawValue: targetScope)
     }
 }
@@ -312,7 +309,7 @@ extension CSS.SetStyleTextPayload: WebInspectorProxyCommandPayload {
     }
 
     package static func decodeResult(from data: Data, targetScope: String?) throws -> CSS.Style {
-        try decodeReply(CSSSetStyleTextResult.self, from: data)
+        try liveProxyDecode(CSSSetStyleTextResult.self, from: data)
             .style.proxyStyle(targetScopeRawValue: targetScope)
     }
 }
@@ -350,7 +347,7 @@ extension CSS.SetRuleSelectorPayload: WebInspectorProxyCommandPayload {
     }
 
     package static func decodeResult(from data: Data, targetScope: String?) throws -> CSS.Rule {
-        try decodeReply(CSSSetRuleSelectorResult.self, from: data)
+        try liveProxyDecode(CSSSetRuleSelectorResult.self, from: data)
             .rule.proxyRule(targetScopeRawValue: targetScope)
     }
 }
@@ -371,7 +368,7 @@ extension CSS.SetGroupingHeaderTextPayload: WebInspectorProxyCommandPayload {
     }
 
     package static func decodeResult(from data: Data, targetScope: String?) throws -> CSS.Rule.Grouping {
-        try decodeReply(CSSSetGroupingHeaderTextResult.self, from: data).grouping.proxyGrouping
+        try liveProxyDecode(CSSSetGroupingHeaderTextResult.self, from: data).grouping.proxyGrouping
     }
 }
 
@@ -409,7 +406,7 @@ extension Network.GetResponseBodyPayload: WebInspectorProxyCommandPayload {
     }
 
     package static func decodeResult(from data: Data, targetScope: String?) throws -> Network.Body {
-        let reply = try decodeReply(ResponseBodyResult.self, from: data)
+        let reply = try liveProxyDecode(ResponseBodyResult.self, from: data)
         return Network.Body(data: reply.body, base64Encoded: reply.base64Encoded)
     }
 }
@@ -479,7 +476,7 @@ extension Runtime.EvaluatePayload: WebInspectorProxyCommandPayload {
     }
 
     package static func decodeResult(from data: Data, targetScope: String?) throws -> Runtime.EvaluationResult {
-        try decodeReply(RuntimeEvaluationResultPayload.self, from: data)
+        try liveProxyDecode(RuntimeEvaluationResultPayload.self, from: data)
             .proxyResult(targetScopeRawValue: targetScope)
     }
 }
@@ -500,7 +497,7 @@ extension Runtime.GetPropertiesPayload: WebInspectorProxyCommandPayload {
     }
 
     package static func decodeResult(from data: Data, targetScope: String?) throws -> [Runtime.PropertyDescriptor] {
-        try decodeReply(RuntimePropertiesResultPayload.self, from: data)
+        try liveProxyDecode(RuntimePropertiesResultPayload.self, from: data)
             .proxyProperties(targetScopeRawValue: targetScope)
     }
 }
@@ -518,7 +515,7 @@ extension Runtime.GetPreviewPayload: WebInspectorProxyCommandPayload {
     }
 
     package static func decodeResult(from data: Data, targetScope: String?) throws -> Runtime.ObjectPreview {
-        try decodeReply(RuntimePreviewResultPayload.self, from: data).preview.proxyPreview
+        try liveProxyDecode(RuntimePreviewResultPayload.self, from: data).preview.proxyPreview
     }
 }
 
@@ -535,7 +532,7 @@ extension Runtime.GetCollectionEntriesPayload: WebInspectorProxyCommandPayload {
     }
 
     package static func decodeResult(from data: Data, targetScope: String?) throws -> [Runtime.CollectionEntry] {
-        try decodeReply(RuntimeCollectionEntriesResultPayload.self, from: data)
+        try liveProxyDecode(RuntimeCollectionEntriesResultPayload.self, from: data)
             .proxyEntries(targetScopeRawValue: targetScope)
     }
 }
@@ -605,7 +602,7 @@ extension Page.ResourceContentPayload: WebInspectorProxyCommandPayload {
     }
 
     package static func decodeResult(from data: Data, targetScope: String?) throws -> Network.Body {
-        let reply = try decodeReply(ResourceContentResult.self, from: data)
+        let reply = try liveProxyDecode(ResourceContentResult.self, from: data)
         return Network.Body(data: reply.content, base64Encoded: reply.base64Encoded)
     }
 }
@@ -615,7 +612,7 @@ extension Page.ResourceTreePayload: WebInspectorProxyCommandPayload {
     package static var method: String { "getResourceTree" }
 
     package static func decodeResult(from data: Data, targetScope: String?) throws -> Page.ResourceTree {
-        try decodeReply(ResourceTreeResult.self, from: data).frameTree
+        try liveProxyDecode(ResourceTreeResult.self, from: data).frameTree
     }
 }
 
@@ -713,10 +710,6 @@ enum LiveProxyCommandEncoder {
 
 // MARK: - Reply payloads
 
-private func decodeReply<Payload: Decodable>(_ type: Payload.Type, from data: Data) throws -> Payload {
-    try JSONDecoder().decode(type, from: data)
-}
-
 private struct ResourceTreeResult: Decodable {
     let frameTree: Page.ResourceTree
 }
@@ -728,19 +721,6 @@ private struct ResourceContentResult: Decodable {
 
 private struct DocumentResult: Decodable {
     var root: ProtocolDOMNodePayload
-}
-
-private struct RequestNodeResult: Decodable {
-    var nodeId: String
-
-    private enum CodingKeys: String, CodingKey {
-        case nodeId
-    }
-
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        nodeId = try container.decodeStringOrInteger(forKey: .nodeId)
-    }
 }
 
 private struct OuterHTMLResult: Decodable {
@@ -887,7 +867,7 @@ private struct CSSRuleMatchPayload: Decodable {
 }
 
 private struct CSSPseudoIDMatchesPayload: Decodable {
-    var pseudoId: FlexibleStringPayload
+    var pseudoId: ProtocolIdentifier
     var matches: [CSSRuleMatchPayload]
 
     func proxyMatches(targetScopeRawValue: String?) -> CSS.MatchedStyles.PseudoElementMatches {
@@ -895,21 +875,6 @@ private struct CSSPseudoIDMatchesPayload: Decodable {
             pseudoID: pseudoId.stringValue,
             matchedRules: matches.map { $0.rule.proxyRule(targetScopeRawValue: targetScopeRawValue) }
         )
-    }
-}
-
-/// WebKit has shipped `pseudoId` both as a string and as an integer enum
-/// value depending on version; accept either.
-private struct FlexibleStringPayload: Decodable {
-    var stringValue: String
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.singleValueContainer()
-        if let string = try? container.decode(String.self) {
-            stringValue = string
-        } else {
-            stringValue = String(try container.decode(Int.self))
-        }
     }
 }
 
