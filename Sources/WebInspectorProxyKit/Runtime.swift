@@ -128,10 +128,12 @@ public enum Runtime {
     public struct RemoteObject: Sendable {
         /// Stable identity for a remote object handle.
         public struct ID: Hashable, Sendable {
-            package let rawValue: String
+            package let unscopedRawValue: String
+            package let targetScopeRawValue: String?
 
-            package init(_ rawValue: String) {
-                self.rawValue = rawValue
+            package init(_ rawValue: String, scopedToTargetRawValue target: String? = nil) {
+                unscopedRawValue = rawValue
+                targetScopeRawValue = target
             }
         }
 
@@ -275,10 +277,12 @@ public enum Runtime {
     public struct ExecutionContext: Identifiable, Sendable {
         /// Stable identity for an execution context.
         public struct ID: Hashable, Sendable {
-            package let rawValue: String
+            package let unscopedRawValue: String
+            package let targetScopeRawValue: String?
 
-            package init(_ rawValue: String) {
-                self.rawValue = rawValue
+            package init(_ rawValue: String, scopedToTargetRawValue target: String? = nil) {
+                unscopedRawValue = rawValue
+                targetScopeRawValue = target
             }
         }
 
@@ -525,53 +529,5 @@ public enum Runtime {
         public func makeAsyncIterator() -> AsyncIterator {
             makeStream().makeAsyncIterator()
         }
-    }
-}
-
-package extension Runtime.RemoteObject.ID {
-    private static var targetScopeSeparator: Character { "\u{1E}" }
-
-    init(_ rawValue: String, scopedToTargetRawValue targetRawValue: String) {
-        self.init("\(targetRawValue)\(Self.targetScopeSeparator)\(rawValue)")
-    }
-
-    var targetScopeRawValue: String? {
-        let parts = rawValue.split(separator: Self.targetScopeSeparator, maxSplits: 1, omittingEmptySubsequences: false)
-        guard parts.count == 2 else {
-            return nil
-        }
-        return String(parts[0])
-    }
-
-    var unscopedRawValue: String {
-        let parts = rawValue.split(separator: Self.targetScopeSeparator, maxSplits: 1, omittingEmptySubsequences: false)
-        guard parts.count == 2 else {
-            return rawValue
-        }
-        return String(parts[1])
-    }
-}
-
-package extension Runtime.ExecutionContext.ID {
-    private static var targetScopeSeparator: Character { "\u{1E}" }
-
-    init(_ rawValue: String, scopedToTargetRawValue targetRawValue: String) {
-        self.init("\(targetRawValue)\(Self.targetScopeSeparator)\(rawValue)")
-    }
-
-    var targetScopeRawValue: String? {
-        let parts = rawValue.split(separator: Self.targetScopeSeparator, maxSplits: 1, omittingEmptySubsequences: false)
-        guard parts.count == 2 else {
-            return nil
-        }
-        return String(parts[0])
-    }
-
-    var unscopedRawValue: String {
-        let parts = rawValue.split(separator: Self.targetScopeSeparator, maxSplits: 1, omittingEmptySubsequences: false)
-        guard parts.count == 2 else {
-            return rawValue
-        }
-        return String(parts[1])
     }
 }

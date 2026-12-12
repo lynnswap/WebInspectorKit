@@ -3,20 +3,23 @@ import Foundation
 package enum LiveProxyEventDecoder {
     package static func proxyEvent(
         from event: ProtocolEvent,
+        route: RoutingTargetID,
         targetID: WebInspectorTarget.ID,
         lifecycleTarget: WebInspectorLifecycleTarget? = nil
     ) throws -> WebInspectorProxyEvent {
+        let frameScope = route == .currentPage && event.targetRecord?.kind == .frame
+            ? event.targetID?.rawValue : nil
         switch event.domain {
         case .target:
             return try .targetLifecycle(targetLifecycleEvent(from: event, targetID: targetID, target: lifecycleTarget))
         case .dom:
-            return try .dom(domEvent(from: event))
+            return try .dom(domEvent(from: event, scope: frameScope))
         case .inspector:
             return try .inspector(inspectorEvent(from: event))
         case .css:
-            return try .css(cssEvent(from: event))
+            return try .css(cssEvent(from: event, scope: frameScope))
         case .network:
-            return try .network(networkEvent(from: event))
+            return try .network(networkEvent(from: event, scope: event.networkScopeTargetID?.rawValue ?? frameScope))
         case .console:
             return try .console(Console.TargetedEvent(
                 event: consoleEvent(from: event),
@@ -72,60 +75,64 @@ package enum LiveProxyEventDecoder {
         }
     }
 
-    private static func domEvent(from event: ProtocolEvent) throws -> DOM.Event {
+    private static func domEvent(from event: ProtocolEvent, scope: String?) throws -> DOM.Event {
+        func nodeID(_ value: String) -> DOM.Node.ID {
+            DOM.Node.ID(value, scopedToTargetRawValue: scope)
+        }
+
         switch event.method {
         case "DOM.documentUpdated":
             return .documentUpdated
         case "DOM.inspect":
             let params = try decode(DOMInspectParams.self, from: event)
-            return .inspect(DOM.Node.ID(params.nodeId))
+            return .inspect(nodeID(params.nodeId))
         case "DOM.setChildNodes":
             let params = try decode(SetChildNodesParams.self, from: event)
-            let nodes = try params.nodes.map { try $0.proxyNode() }
+            let nodes = try params.nodes.map { try $0.proxyNode(targetScope: scope) }
             if params.parentId == "0", let root = nodes.first {
                 return .detachedRoot(root)
             }
-            return .setChildNodes(parent: DOM.Node.ID(params.parentId), nodes: nodes)
+            return .setChildNodes(parent: nodeID(params.parentId), nodes: nodes)
         case "DOM.childNodeInserted":
             let params = try decode(ChildNodeInsertedParams.self, from: event)
             return try .childNodeInserted(
-                parent: DOM.Node.ID(params.parentNodeId),
-                previous: params.previousNodeID,
-                node: params.node.proxyNode()
+                parent: nodeID(params.parentNodeId),
+                previous: params.previousNodeId == "0" ? nil : nodeID(params.previousNodeId),
+                node: params.node.proxyNode(targetScope: scope)
             )
         case "DOM.childNodeRemoved":
             let params = try decode(ChildNodeRemovedParams.self, from: event)
-            return .childNodeRemoved(parent: DOM.Node.ID(params.parentNodeId), node: DOM.Node.ID(params.nodeId))
+            return .childNodeRemoved(parent: nodeID(params.parentNodeId), node: nodeID(params.nodeId))
         case "DOM.childNodeCountUpdated":
             let params = try decode(ChildNodeCountUpdatedParams.self, from: event)
-            return .childNodeCountUpdated(DOM.Node.ID(params.nodeId), count: params.childNodeCount)
+            return .childNodeCountUpdated(nodeID(params.nodeId), count: params.childNodeCount)
         case "DOM.attributeModified":
             let params = try decode(AttributeModifiedParams.self, from: event)
-            return .attributeModified(DOM.Node.ID(params.nodeId), name: params.name, value: params.value)
+            return .attributeModified(nodeID(params.nodeId), name: params.name, value: params.value)
         case "DOM.attributeRemoved":
             let params = try decode(AttributeRemovedParams.self, from: event)
-            return .attributeRemoved(DOM.Node.ID(params.nodeId), name: params.name)
+            return .attributeRemoved(nodeID(params.nodeId), name: params.name)
         case "DOM.inlineStyleInvalidated":
             let params = try decode(InlineStyleInvalidatedParams.self, from: event)
-            return .inlineStyleInvalidated(params.nodeIds.map(DOM.Node.ID.init))
+            return .inlineStyleInvalidated(params.nodeIds.map(nodeID))
         case "DOM.characterDataModified":
             let params = try decode(CharacterDataModifiedParams.self, from: event)
-            return .characterDataModified(DOM.Node.ID(params.nodeId), value: params.characterData)
+            return .characterDataModified(nodeID(params.nodeId), value: params.characterData)
         case "DOM.shadowRootPushed":
             let params = try decode(ShadowRootPushedParams.self, from: event)
-            return try .shadowRootPushed(host: DOM.Node.ID(params.hostId), root: params.root.proxyNode())
+            return try .shadowRootPushed(host: nodeID(params.hostId), root: params.root.proxyNode(targetScope: scope))
         case "DOM.shadowRootPopped":
             let params = try decode(ShadowRootPoppedParams.self, from: event)
-            return .shadowRootPopped(host: DOM.Node.ID(params.hostId), root: DOM.Node.ID(params.rootId))
+            return .shadowRootPopped(host: nodeID(params.hostId), root: nodeID(params.rootId))
         case "DOM.pseudoElementAdded":
             let params = try decode(PseudoElementAddedParams.self, from: event)
-            return try .pseudoElementAdded(parent: DOM.Node.ID(params.parentId), element: params.pseudoElement.proxyNode())
+            return try .pseudoElementAdded(parent: nodeID(params.parentId), element: params.pseudoElement.proxyNode(targetScope: scope))
         case "DOM.pseudoElementRemoved":
             let params = try decode(PseudoElementRemovedParams.self, from: event)
-            return .pseudoElementRemoved(parent: DOM.Node.ID(params.parentId), element: DOM.Node.ID(params.pseudoElementId))
+            return .pseudoElementRemoved(parent: nodeID(params.parentId), element: nodeID(params.pseudoElementId))
         case "DOM.willDestroyDOMNode":
             let params = try decode(WillDestroyDOMNodeParams.self, from: event)
-            return .willDestroyDOMNode(DOM.Node.ID(params.nodeId))
+            return .willDestroyDOMNode(nodeID(params.nodeId))
         default:
             return .unknown(rawEvent(from: event))
         }
@@ -141,35 +148,40 @@ package enum LiveProxyEventDecoder {
         }
     }
 
-    private static func cssEvent(from event: ProtocolEvent) throws -> CSS.Event {
+    private static func cssEvent(from event: ProtocolEvent, scope: String?) throws -> CSS.Event {
         switch event.method {
         case "CSS.styleSheetChanged":
             let params = try decode(StyleSheetChangedParams.self, from: event)
-            return .styleSheetChanged(CSS.StyleSheet.ID(params.styleSheetId))
+            return .styleSheetChanged(CSS.StyleSheet.ID(params.styleSheetId, scopedToTargetRawValue: scope))
         case "CSS.styleSheetRemoved":
             let params = try decode(StyleSheetRemovedParams.self, from: event)
-            return .styleSheetRemoved(CSS.StyleSheet.ID(params.styleSheetId))
+            return .styleSheetRemoved(CSS.StyleSheet.ID(params.styleSheetId, scopedToTargetRawValue: scope))
         case "CSS.styleSheetAdded":
             let params = try decode(StyleSheetAddedParams.self, from: event)
-            return .styleSheetAdded(params.header.proxyHeader)
+            return .styleSheetAdded(params.header.proxyHeader(scope: scope))
         case "CSS.mediaQueryResultChanged":
             return .mediaQueryResultChanged
         case "CSS.nodeLayoutFlagsChanged":
             let params = try decode(NodeLayoutFlagsChangedParams.self, from: event)
-            return .nodeLayoutFlagsChanged(DOM.Node.ID(params.nodeId))
+            return .nodeLayoutFlagsChanged(DOM.Node.ID(params.nodeId, scopedToTargetRawValue: scope))
         default:
             return .unknown(rawEvent(from: event))
         }
     }
 
-    private static func networkEvent(from event: ProtocolEvent) throws -> Network.Event {
+    private static func networkEvent(from event: ProtocolEvent, scope: String?) throws -> Network.Event {
+        func requestID(_ value: String) -> Network.Request.ID {
+            Network.Request.ID(value, scopedToTargetRawValue: scope)
+        }
+
         switch event.method {
         case "Network.requestWillBeSent":
             let params = try decode(RequestWillBeSentParams.self, from: event)
+            let id = requestID(params.requestId)
             return .requestWillBeSent(
-                id: Network.Request.ID(params.requestId),
+                id: id,
                 request: params.request.proxyRequest(
-                    id: params.requestId,
+                    id: id,
                     backendResourceIdentifier: params.backendResourceIdentifier?.proxyIdentifier,
                     origin: Network.Request.Origin(
                         frameID: FrameID(params.frameId),
@@ -177,7 +189,7 @@ package enum LiveProxyEventDecoder {
                         targetID: event.networkOriginTargetID?.rawValue
                     )
                 ),
-                initiator: params.initiator.proxyInitiator,
+                initiator: params.initiator.proxyInitiator(scope: scope),
                 resourceType: params.type.map(Network.ResourceType.init(rawValue:)),
                 redirectResponse: params.redirectResponse?.proxyResponse(fallbackURL: params.request.url),
                 timestamp: params.timestamp
@@ -185,7 +197,7 @@ package enum LiveProxyEventDecoder {
         case "Network.responseReceived":
             let params = try decode(ResponseReceivedParams.self, from: event)
             return .responseReceived(
-                id: Network.Request.ID(params.requestId),
+                id: requestID(params.requestId),
                 response: params.response.proxyResponse(
                     fallbackURL: nil,
                     origin: Network.Request.Origin(
@@ -200,7 +212,7 @@ package enum LiveProxyEventDecoder {
         case "Network.dataReceived":
             let params = try decode(DataReceivedParams.self, from: event)
             return .dataReceived(
-                id: Network.Request.ID(params.requestId),
+                id: requestID(params.requestId),
                 dataLength: params.dataLength,
                 encodedDataLength: params.encodedDataLength,
                 timestamp: params.timestamp
@@ -208,7 +220,7 @@ package enum LiveProxyEventDecoder {
         case "Network.loadingFinished":
             let params = try decode(LoadingFinishedParams.self, from: event)
             return .loadingFinished(
-                id: Network.Request.ID(params.requestId),
+                id: requestID(params.requestId),
                 timestamp: params.timestamp,
                 sourceMapURL: params.sourceMapURL,
                 metrics: params.metrics?.proxyMetrics(timestamp: params.timestamp)
@@ -216,7 +228,7 @@ package enum LiveProxyEventDecoder {
         case "Network.loadingFailed":
             let params = try decode(LoadingFailedParams.self, from: event)
             return .loadingFailed(
-                id: Network.Request.ID(params.requestId),
+                id: requestID(params.requestId),
                 errorText: params.errorText,
                 canceled: params.canceled ?? false,
                 timestamp: params.timestamp
@@ -229,53 +241,54 @@ package enum LiveProxyEventDecoder {
                 targetID: event.networkOriginTargetID?.rawValue
             )
             return .requestServedFromMemoryCache(
-                id: Network.Request.ID(params.requestId),
+                id: requestID(params.requestId),
                 response: params.resource.proxyResponse(origin: origin),
-                initiator: params.initiator.proxyInitiator,
+                initiator: params.initiator.proxyInitiator(scope: scope),
                 resourceType: Network.ResourceType(rawValue: params.resource.type),
                 timestamp: params.timestamp
             )
         case "Network.webSocketCreated":
             let params = try decode(WebSocketCreatedParams.self, from: event)
-            return .webSocket(.created(id: Network.Request.ID(params.requestId), url: params.url))
+            return .webSocket(.created(id: requestID(params.requestId), url: params.url))
         case "Network.webSocketWillSendHandshakeRequest":
             let params = try decode(WebSocketWillSendHandshakeRequestParams.self, from: event)
+            let id = requestID(params.requestId)
             return .webSocket(.handshakeRequest(
-                id: Network.Request.ID(params.requestId),
-                request: params.request.proxyRequest(id: params.requestId),
+                id: id,
+                request: params.request.proxyRequest(id: id),
                 timestamp: params.timestamp
             ))
         case "Network.webSocketHandshakeResponseReceived":
             let params = try decode(WebSocketHandshakeResponseReceivedParams.self, from: event)
             return .webSocket(.handshakeResponse(
-                id: Network.Request.ID(params.requestId),
+                id: requestID(params.requestId),
                 response: params.response.proxyResponse(fallbackURL: nil),
                 timestamp: params.timestamp
             ))
         case "Network.webSocketFrameReceived":
             let params = try decode(WebSocketFrameParams.self, from: event)
             return .webSocket(.frameReceived(
-                id: Network.Request.ID(params.requestId),
+                id: requestID(params.requestId),
                 frame: params.response.proxyFrame,
                 timestamp: params.timestamp
             ))
         case "Network.webSocketFrameSent":
             let params = try decode(WebSocketFrameParams.self, from: event)
             return .webSocket(.frameSent(
-                id: Network.Request.ID(params.requestId),
+                id: requestID(params.requestId),
                 frame: params.response.proxyFrame,
                 timestamp: params.timestamp
             ))
         case "Network.webSocketFrameError":
             let params = try decode(WebSocketFrameErrorParams.self, from: event)
             return .webSocket(.error(
-                id: Network.Request.ID(params.requestId),
+                id: requestID(params.requestId),
                 message: params.errorMessage,
                 timestamp: params.timestamp
             ))
         case "Network.webSocketClosed":
             let params = try decode(WebSocketClosedParams.self, from: event)
-            return .webSocket(.closed(id: Network.Request.ID(params.requestId), timestamp: params.timestamp))
+            return .webSocket(.closed(id: requestID(params.requestId), timestamp: params.timestamp))
         default:
             return .unknown(rawEvent(from: event))
         }
@@ -285,7 +298,7 @@ package enum LiveProxyEventDecoder {
         switch event.method {
         case "Console.messageAdded":
             let params = try decode(MessageAddedParams.self, from: event)
-            return .messageAdded(params.message.proxyMessage)
+            return .messageAdded(params.message.proxyMessage(scope: event.agentScopeTargetID?.rawValue))
         case "Console.messageRepeatCountUpdated":
             let params = try decode(MessageRepeatCountUpdatedParams.self, from: event)
             return .messageRepeatCountUpdated(count: params.count, timestamp: params.timestamp)
@@ -298,15 +311,18 @@ package enum LiveProxyEventDecoder {
     }
 
     private static func runtimeEvent(from event: ProtocolEvent, targetID: WebInspectorTarget.ID) throws -> Runtime.Event {
+        let scope = event.agentScopeTargetID?.rawValue
         switch event.method {
         case "Runtime.executionContextCreated":
             let params = try decode(ExecutionContextCreatedParams.self, from: event)
-            return .executionContextCreated(params.context.proxyContext)
+            return .executionContextCreated(params.context.proxyContext(scope: scope))
         case "Runtime.executionContextDestroyed":
             let params = try decode(ExecutionContextDestroyedParams.self, from: event)
-            return .executionContextDestroyed(Runtime.ExecutionContext.ID(params.executionContextId))
+            return .executionContextDestroyed(
+                Runtime.ExecutionContext.ID(params.executionContextId, scopedToTargetRawValue: scope)
+            )
         case "Runtime.executionContextsCleared":
-            return .executionContextsCleared(target: targetID)
+            return .executionContextsCleared(target: scope.map(WebInspectorTarget.ID.init) ?? targetID)
         default:
             return .unknown(rawEvent(from: event))
         }
@@ -398,10 +414,6 @@ private struct ChildNodeInsertedParams: Decodable {
     var parentNodeId: String
     var previousNodeId: String
     var node: ProtocolDOMNodePayload
-
-    var previousNodeID: DOM.Node.ID? {
-        previousNodeId == "0" ? nil : DOM.Node.ID(previousNodeId)
-    }
 
     private enum CodingKeys: String, CodingKey {
         case parentNodeId
@@ -645,9 +657,9 @@ private struct StyleSheetHeaderPayload: Decodable {
     var startLine: Int?
     var startColumn: Int?
 
-    var proxyHeader: CSS.StyleSheetHeader {
+    func proxyHeader(scope: String?) -> CSS.StyleSheetHeader {
         CSS.StyleSheetHeader(
-            styleSheetID: CSS.StyleSheet.ID(styleSheetId),
+            styleSheetID: CSS.StyleSheet.ID(styleSheetId, scopedToTargetRawValue: scope),
             frameID: frameId.map(FrameID.init),
             sourceURL: sourceURL,
             origin: CSS.Origin(rawValue: origin),
@@ -754,12 +766,12 @@ private struct InitiatorPayload: Decodable {
         nodeId = numericNodeID > 0 ? rawNodeID : nil
     }
 
-    var proxyInitiator: Network.Initiator {
+    func proxyInitiator(scope: String?) -> Network.Initiator {
         Network.Initiator(
             kind: type,
             url: url,
             line: lineNumber.map(Int.init),
-            nodeID: nodeId.map(DOM.Node.ID.init)
+            nodeID: nodeId.map { DOM.Node.ID($0, scopedToTargetRawValue: scope) }
         )
     }
 }
@@ -773,12 +785,12 @@ private struct RequestPayload: Decodable {
     var integrity: String?
 
     func proxyRequest(
-        id: String,
+        id: Network.Request.ID,
         backendResourceIdentifier: Network.BackendResourceID? = nil,
         origin: Network.Request.Origin? = nil
     ) -> Network.Request {
         Network.Request(
-            id: Network.Request.ID(id),
+            id: id,
             url: url,
             method: method ?? "GET",
             headers: headers ?? [:],
@@ -927,9 +939,9 @@ private struct WebSocketHandshakeResponseReceivedParams: Decodable {
 private struct WebSocketHandshakeRequestPayload: Decodable {
     var headers: [String: String]?
 
-    func proxyRequest(id: String) -> Network.Request {
+    func proxyRequest(id: Network.Request.ID) -> Network.Request {
         Network.Request(
-            id: Network.Request.ID(id),
+            id: id,
             url: "",
             method: "GET",
             headers: headers ?? [:]
@@ -992,7 +1004,7 @@ private struct ConsoleMessagePayload: Decodable {
     var networkRequestId: String?
     var timestamp: Double?
 
-    var proxyMessage: Console.Message {
+    func proxyMessage(scope: String?) -> Console.Message {
         Console.Message(
             source: Console.Source(rawValue: source),
             level: Console.Level(rawValue: level),
@@ -1002,9 +1014,9 @@ private struct ConsoleMessagePayload: Decodable {
             line: line,
             column: column,
             repeatCount: repeatCount ?? 1,
-            parameters: parameters?.map(\.proxyObject) ?? [],
+            parameters: parameters?.map { $0.proxyObject(targetScopeRawValue: scope) } ?? [],
             stackTrace: stackTrace?.proxyStackTrace,
-            networkRequestID: networkRequestId.map(Network.Request.ID.init),
+            networkRequestID: networkRequestId.map { Network.Request.ID($0, scopedToTargetRawValue: scope) },
             timestamp: timestamp
         )
     }
@@ -1072,9 +1084,9 @@ private struct ExecutionContextPayload: Decodable {
         type = try container.decodeIfPresent(String.self, forKey: .type)
     }
 
-    var proxyContext: Runtime.ExecutionContext {
+    func proxyContext(scope: String?) -> Runtime.ExecutionContext {
         Runtime.ExecutionContext(
-            id: Runtime.ExecutionContext.ID(id),
+            id: Runtime.ExecutionContext.ID(id, scopedToTargetRawValue: scope),
             name: name ?? "",
             frameID: frameId.map(FrameID.init),
             kind: Runtime.ContextKind(rawProtocolValue: type)
@@ -1098,11 +1110,7 @@ struct RuntimeRemoteObjectPayload: Decodable {
 
     func proxyObject(targetScopeRawValue: String?) -> Runtime.RemoteObject {
         Runtime.RemoteObject(
-            id: objectId.map { rawValue in
-                targetScopeRawValue.map {
-                    Runtime.RemoteObject.ID(rawValue, scopedToTargetRawValue: $0)
-                } ?? Runtime.RemoteObject.ID(rawValue)
-            },
+            id: objectId.map { Runtime.RemoteObject.ID($0, scopedToTargetRawValue: targetScopeRawValue) },
             kind: Runtime.Kind(rawProtocolValue: type, subtype: subtype),
             subtype: subtype.map(Runtime.Subtype.init(rawValue:)),
             className: className,

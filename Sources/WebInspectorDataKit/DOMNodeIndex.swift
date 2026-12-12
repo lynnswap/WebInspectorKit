@@ -85,14 +85,13 @@ final class DOMNodeIndex {
         _ document: DOM.Node,
         for frameTargetID: WebInspectorTarget.ID
     ) -> DOMNode {
-        let scopedDocument = Self.scopedFrameDocument(document, to: frameTargetID)
         var payloadIDs = Set<DOMNode.ID>()
-        collectMaterializedPayloadIDs(scopedDocument, into: &payloadIDs)
+        collectMaterializedPayloadIDs(document, in: frameTargetID, into: &payloadIDs)
         let previousRootID = frameDocuments.setFrameDocumentRootID(
-            DOMNode.ID(scopedDocument.id),
+            DOMNode.ID(document.id, in: frameTargetID),
             for: frameTargetID
         )
-        let frameRoot = model(for: scopedDocument, preserving: payloadIDs)
+        let frameRoot = model(for: document, in: frameTargetID, preserving: payloadIDs)
         if let previousRootID,
            previousRootID != frameRoot.id,
            let previousRoot = nodesByID[previousRootID] {
@@ -170,38 +169,6 @@ final class DOMNodeIndex {
         nodeID.proxyID.targetScopeRawValue.map(WebInspectorTarget.ID.init)
     }
 
-    private static func scopedFrameDocument(_ node: DOM.Node, to frameTargetID: WebInspectorTarget.ID) -> DOM.Node {
-        DOM.Node(
-            id: scopedNodeID(node.id, to: frameTargetID),
-            nodeType: node.nodeType,
-            nodeName: node.nodeName,
-            localName: node.localName,
-            nodeValue: node.nodeValue,
-            frameID: node.frameID,
-            documentURL: node.documentURL,
-            baseURL: node.baseURL,
-            attributes: node.attributes,
-            attributeList: node.attributeList,
-            childNodeCount: node.childNodeCount,
-            children: node.children?.map { scopedFrameDocument($0, to: frameTargetID) },
-            contentDocument: node.contentDocument.map { scopedFrameDocument($0, to: frameTargetID) },
-            shadowRoots: node.shadowRoots.map { scopedFrameDocument($0, to: frameTargetID) },
-            templateContent: node.templateContent.map { scopedFrameDocument($0, to: frameTargetID) },
-            beforePseudoElement: node.beforePseudoElement.map { scopedFrameDocument($0, to: frameTargetID) },
-            otherPseudoElements: node.otherPseudoElements.map { scopedFrameDocument($0, to: frameTargetID) },
-            afterPseudoElement: node.afterPseudoElement.map { scopedFrameDocument($0, to: frameTargetID) },
-            pseudoType: node.pseudoType,
-            shadowRootType: node.shadowRootType
-        )
-    }
-
-    private static func scopedNodeID(_ id: DOM.Node.ID, to frameTargetID: WebInspectorTarget.ID) -> DOM.Node.ID {
-        guard id.targetScopeRawValue == nil else {
-            return id
-        }
-        return DOM.Node.ID(id.rawValue, scopedToTargetRawValue: frameTargetID.rawValue)
-    }
-
     // MARK: Models
 
     private func collectSubtreeIDs(_ node: DOMNode, into ids: inout Set<DOMNode.ID>) {
@@ -217,21 +184,26 @@ final class DOMNodeIndex {
         }
     }
 
-    private func collectMaterializedPayloadIDs(_ node: DOM.Node, into ids: inout Set<DOMNode.ID>) {
-        ids.insert(DOMNode.ID(node.id))
+    private func collectMaterializedPayloadIDs(
+        _ node: DOM.Node,
+        in frame: WebInspectorTarget.ID? = nil,
+        into ids: inout Set<DOMNode.ID>
+    ) {
+        ids.insert(DOMNode.ID(node.id, in: frame))
         for associatedNode in associatedPayloadNodes(for: node) {
-            collectMaterializedPayloadIDs(associatedNode, into: &ids)
+            collectMaterializedPayloadIDs(associatedNode, in: frame, into: &ids)
         }
         for child in node.children ?? [] {
-            collectMaterializedPayloadIDs(child, into: &ids)
+            collectMaterializedPayloadIDs(child, in: frame, into: &ids)
         }
     }
 
     private func model(
         for payload: DOM.Node,
+        in frame: WebInspectorTarget.ID? = nil,
         preserving materializedPayloadIDs: Set<DOMNode.ID>
     ) -> DOMNode {
-        let id = DOMNode.ID(payload.id)
+        let id = DOMNode.ID(payload.id, in: frame)
         let node: DOMNode
         let previousChildren: [DOMNode]
         let previousAssociatedRoots: [DOMNode]
@@ -247,28 +219,19 @@ final class DOMNodeIndex {
         } else {
             previousChildren = []
             previousAssociatedRoots = []
-            node = DOMNode(node: payload)
+            node = DOMNode(id: id, node: payload)
             nodesByID[id] = node
         }
 
-        let payloadContentDocument = payload.contentDocument.map {
-            model(for: $0, preserving: materializedPayloadIDs)
+        func materializeChild(_ child: DOM.Node) -> DOMNode {
+            model(for: child, in: frame, preserving: materializedPayloadIDs)
         }
-        let shadowRoots = payload.shadowRoots.map {
-            model(for: $0, preserving: materializedPayloadIDs)
-        }
-        let templateContent = payload.templateContent.map {
-            model(for: $0, preserving: materializedPayloadIDs)
-        }
-        let beforePseudoElement = payload.beforePseudoElement.map {
-            model(for: $0, preserving: materializedPayloadIDs)
-        }
-        let otherPseudoElements = payload.otherPseudoElements.map {
-            model(for: $0, preserving: materializedPayloadIDs)
-        }
-        let afterPseudoElement = payload.afterPseudoElement.map {
-            model(for: $0, preserving: materializedPayloadIDs)
-        }
+        let payloadContentDocument = payload.contentDocument.map(materializeChild)
+        let shadowRoots = payload.shadowRoots.map(materializeChild)
+        let templateContent = payload.templateContent.map(materializeChild)
+        let beforePseudoElement = payload.beforePseudoElement.map(materializeChild)
+        let otherPseudoElements = payload.otherPseudoElements.map(materializeChild)
+        let afterPseudoElement = payload.afterPseudoElement.map(materializeChild)
         let contentDocument = projectedFrameDocument(for: node, payloadContentDocument: payloadContentDocument)
         node.setAssociatedNodes(
             contentDocument: contentDocument,
@@ -284,7 +247,7 @@ final class DOMNodeIndex {
         }
 
         if let children = payload.children {
-            let newChildren = children.map { model(for: $0, preserving: materializedPayloadIDs) }
+            let newChildren = children.map(materializeChild)
             let newChildIDs = Set(newChildren.map(\.id))
             for previousChild in previousChildren where newChildIDs.contains(previousChild.id) == false {
                 removeSubtree(previousChild, preserving: materializedPayloadIDs)

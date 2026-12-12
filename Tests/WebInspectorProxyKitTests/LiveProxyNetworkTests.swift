@@ -795,15 +795,18 @@ func transportBackendKeepsBackendResourceIdentifierOnScopedFrameRequests() async
         transport,
         targetID: ProtocolTarget.ID("frame-42-7"),
         method: "Network.requestWillBeSent",
-        params: #"{"requestId":"frame-cached","frameId":"child-frame","loaderId":"child-loader","request":{"url":"https://frame.example.test/cached","method":"GET"},"initiator":{"type":"other"},"timestamp":1,"type":"Image","backendResourceIdentifier":{"sourceProcessID":"9","resourceID":"42"}}"#
+        params: #"{"requestId":"frame\u001ecached","frameId":"child-frame","loaderId":"child-loader","request":{"url":"https://frame.example.test/cached","method":"GET"},"initiator":{"type":"parser","nodeId":42},"timestamp":1,"type":"Image","backendResourceIdentifier":{"sourceProcessID":"9","resourceID":"42"}}"#
     )
 
     let event = try #require(try await value(of: eventTask))
-    guard case let .requestWillBeSent(id, request, _, _, _, _) = event else {
+    guard case let .requestWillBeSent(id, request, initiator, _, _, _) = event else {
         Issue.record("Expected projected frame Network.requestWillBeSent.")
         return
     }
     #expect(id.targetScopeRawValue == "frame-42-7")
+    #expect(id.unscopedRawValue == "frame\u{1e}cached")
+    #expect(request.id == id)
+    #expect(initiator.nodeID == DOM.Node.ID("42", scopedToTargetRawValue: "frame-42-7"))
     #expect(request.backendResourceIdentifier == Network.BackendResourceID(
         sourceProcessID: "9",
         resourceID: "42"

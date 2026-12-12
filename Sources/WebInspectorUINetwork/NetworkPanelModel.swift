@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import Synchronization
 import WebInspectorDataKit
+import WebInspectorProxyKit
 import WebInspectorUIBase
 
 private struct NetworkStatusSeverityCounts {
@@ -55,7 +56,7 @@ private struct NetworkStatusSeverityCounts {
 package final class NetworkListEntry: Identifiable {
     package struct ID: Hashable, Sendable {
         private enum Storage: Hashable, Sendable {
-            case group(visit: NetworkNavigationVisit, initiatorNodeID: String)
+            case group(visit: NetworkNavigationVisit, initiatorNodeID: DOM.Node.ID)
             case singleton(NetworkRequest.ID)
         }
 
@@ -63,7 +64,7 @@ package final class NetworkListEntry: Identifiable {
 
         fileprivate static func group(
             visit: NetworkNavigationVisit,
-            initiatorNodeID: String
+            initiatorNodeID: DOM.Node.ID
         ) -> ID {
             ID(storage: .group(visit: visit, initiatorNodeID: initiatorNodeID))
         }
@@ -1104,7 +1105,7 @@ package final class NetworkPanelModel {
               let nodeID = request.initiator?.nodeID else {
             return .singleton(request.id)
         }
-        return .group(visit: visit, initiatorNodeID: nodeID.rawValue)
+        return .group(visit: visit, initiatorNodeID: nodeID)
     }
 
     private func sortedRequests(_ requests: [NetworkRequest]) -> [NetworkRequest] {

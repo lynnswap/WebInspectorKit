@@ -16,6 +16,14 @@ public final class DOMNode: WebInspectorModel {
         package init(_ proxyID: DOM.Node.ID) {
             self.proxyID = proxyID
         }
+
+        init(_ proxyID: DOM.Node.ID, in frame: WebInspectorTarget.ID?) {
+            if let frame, proxyID.targetScopeRawValue == nil {
+                self.proxyID = DOM.Node.ID(proxyID.unscopedRawValue, scopedToTargetRawValue: frame.rawValue)
+            } else {
+                self.proxyID = proxyID
+            }
+        }
     }
 
     /// Numeric DOM node kind.
@@ -174,8 +182,8 @@ public final class DOMNode: WebInspectorModel {
         return normalizedName == "iframe" || normalizedName == "frame"
     }
 
-    init(node: DOM.Node) {
-        id = ID(node.id)
+    init(id: ID, node: DOM.Node) {
+        self.id = id
         nodeName = node.nodeName
         localName = node.localName
         nodeValue = node.nodeValue

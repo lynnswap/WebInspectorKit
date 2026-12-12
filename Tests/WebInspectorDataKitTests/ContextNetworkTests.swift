@@ -553,7 +553,7 @@ func latestRootNetworkBurstIsConservedThroughDataKitInFIFOOrder() async throws {
 
     let requests = context.network.requests
     let actualRequestIDs = requests.map(\.id.proxyID)
-    let expectedProxyIDs = expectedRequestIDs.map(Network.Request.ID.init)
+    let expectedProxyIDs = expectedRequestIDs.map { Network.Request.ID($0) }
     #expect(recorder.changes.count == eventCount)
     #expect(requests.count == eventCount)
     #expect(Set(actualRequestIDs).count == eventCount)
@@ -592,6 +592,7 @@ func delayedNetworkConsumerUsesEventTimeTargetAfterFrameRetarget() async throws 
     let protocolEvent = try #require(await iterator.next())
     let proxyEvent = try LiveProxyEventDecoder.proxyEvent(
         from: protocolEvent,
+        route: .currentPage,
         targetID: .currentPage
     )
     guard case let .network(oldNetworkEvent) = proxyEvent else {
@@ -654,6 +655,7 @@ func workerInitiatedRequestSharesOwningFrameNavigationVisit() async throws {
         let protocolEvent = try #require(await iterator.next())
         let proxyEvent = try LiveProxyEventDecoder.proxyEvent(
             from: protocolEvent,
+            route: .currentPage,
             targetID: .currentPage
         )
         guard case let .network(networkEvent) = proxyEvent else {

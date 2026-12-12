@@ -651,7 +651,7 @@ public actor WebInspectorProxy {
             return nil
         }
         logger.debug(
-            "Inspector.inspect resolving route=\(Self.logDescription(route), privacy: .public) objectID=\(objectID.rawValue, privacy: .public)"
+            "Inspector.inspect resolving route=\(Self.logDescription(route), privacy: .public) objectID=\(objectID.unscopedRawValue, privacy: .public)"
         )
         // Inspector.inspect is a page-target event. WebInspectorKit resolves it
         // through the main page DOM agent, whose node namespace is unscoped.
@@ -662,12 +662,12 @@ public actor WebInspectorProxy {
                 payload: DOM.RequestNodePayload(objectID: objectID)
             )
             logger.debug(
-                "Inspector.inspect resolved objectID=\(objectID.rawValue, privacy: .public) nodeID=\(nodeID.rawValue, privacy: .public)"
+                "Inspector.inspect resolved objectID=\(objectID.unscopedRawValue, privacy: .public) nodeID=\(nodeID.unscopedRawValue, privacy: .public)"
             )
             return .inspect(nodeID)
         } catch {
             logger.debug(
-                "Inspector.inspect requestNode failed objectID=\(objectID.rawValue, privacy: .public) error=\(String(describing: error), privacy: .public)"
+                "Inspector.inspect requestNode failed objectID=\(objectID.unscopedRawValue, privacy: .public) error=\(String(describing: error), privacy: .public)"
             )
             return nil
         }
