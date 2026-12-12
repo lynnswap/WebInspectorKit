@@ -38,7 +38,7 @@ package enum NativeInspectorConnectionFactory {
         responseTimeout: Duration?,
         fatalFailureHandler: @escaping @Sendable (String) -> Void = { _ in }
     ) async throws -> NativeInspectorConnection {
-        let resolvedSymbols = try await NativeInspectorBackendFactory.resolvedSymbols()
+        let resolvedSymbols = try await NativeInspectorResolvedSymbols.resolveCurrent()
         return try await attach(
             to: webView,
             resolvedSymbols: resolvedSymbols,
@@ -64,22 +64,16 @@ package enum NativeInspectorConnectionFactory {
         var transport: TransportSession?
 
         do {
-            let backend = NativeInspectorBackendFactory.make(
-                webView: webView,
-                resolvedSymbols: resolvedSymbols,
-                messageHandler: { message in
-                    receiver.receive(message)
-                },
-                fatalFailureHandler: fatalFailureHandler,
-                webContentProcessTerminationHandler: {
-                    receiver.currentPageProcessDidTerminate()
-                }
-            )
+            let backend = NativeInspectorBackend(webView: webView)
             let createdTransport = makeTransportSession(backend)
             transport = createdTransport
             receiver.setTransport(createdTransport)
 
-            try backend.attach()
+            try backend.attach(
+                with: resolvedSymbols,
+                receiver: receiver,
+                fatalFailureHandler: fatalFailureHandler
+            )
             try await awaitInitialTargetDiscovery(
                 receiver: receiver,
                 transport: createdTransport

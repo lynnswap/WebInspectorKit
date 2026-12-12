@@ -7,23 +7,18 @@ package typealias NativeInspectorBridgeError = WebInspectorNativeBridgeObjC.WebI
 @MainActor
 package final class NativeInspectorBridge {
     package var messageHandler: ((String) -> Void)? {
-        didSet {
-            objcBridge.messageHandler = messageHandler.map { handler in
-                { message in handler(message) }
-            }
-        }
+        get { objcBridge.messageHandler }
+        set { objcBridge.messageHandler = newValue }
     }
+
     package var fatalFailureHandler: ((String) -> Void)? {
-        didSet {
-            objcBridge.fatalFailureHandler = fatalFailureHandler.map { handler in
-                { message in handler(message) }
-            }
-        }
+        get { objcBridge.fatalFailureHandler }
+        set { objcBridge.fatalFailureHandler = newValue }
     }
+
     package var webContentProcessTerminationHandler: (() -> Void)? {
-        didSet {
-            objcBridge.webContentProcessTerminationHandler = webContentProcessTerminationHandler
-        }
+        get { objcBridge.webContentProcessTerminationHandler }
+        set { objcBridge.webContentProcessTerminationHandler = newValue }
     }
 
     private let objcBridge: WebInspectorNativeBridgeObjC.WebInspectorNativeBridge
