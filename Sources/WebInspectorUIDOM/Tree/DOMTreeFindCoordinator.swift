@@ -41,7 +41,7 @@ extension DOMTreeTextView {
 
         func findInteraction(_ interaction: UIFindInteraction, didEnd session: UIFindSession) {
             invalidateActiveResultAggregator()
-            textView?.clearFindDecorations()
+            textView?.textContentView.clearFindDecorations()
         }
 
         func compare(
@@ -92,8 +92,8 @@ extension DOMTreeTextView {
                 documentIdentifier: documentIdentifier
             )
 
-            textView.clearFindDecorations()
-            textView.beginFindDecorationBatch()
+            textView.textContentView.clearFindDecorations()
+            textView.textContentView.beginFindDecorationBatch()
             let batches = Self.searchBatches(for: search)
             activeSearchTask = Task { @MainActor [weak self] in
                 var shouldContinue = true
@@ -128,11 +128,11 @@ extension DOMTreeTextView {
             guard let range = nsRange(for: foundTextRange) else {
                 return
             }
-            textView?.decorateFindTextRange(range, style: usingStyle)
+            textView?.textContentView.decorateFindTextRange(range, style: usingStyle)
         }
 
         func clearAllDecoratedFoundText() {
-            textView?.clearFindDecorations()
+            textView?.textContentView.clearFindDecorations()
         }
 
         func invalidateResultsAfterTextChange() {
@@ -186,7 +186,7 @@ extension DOMTreeTextView {
 
         private func cancelActiveSearch() {
             if activeSearchTask != nil {
-                textView?.endFindDecorationBatch()
+                textView?.textContentView.endFindDecorationBatch()
             }
             activeSearchTask?.cancel()
             activeSearchTask = nil
@@ -201,7 +201,7 @@ extension DOMTreeTextView {
             guard activeSearchIdentifier == searchIdentifier else {
                 return
             }
-            textView?.endFindDecorationBatch()
+            textView?.textContentView.endFindDecorationBatch()
             activeSearchTask = nil
         }
 

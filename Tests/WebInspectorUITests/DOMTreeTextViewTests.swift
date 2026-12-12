@@ -167,17 +167,65 @@ struct DOMTreeTextViewTests {
     }
 
     @Test
+    func sharedViewportLaysOutAppendedMultilineConsoleMessages() throws {
+        let context = WebInspectorContext.preview()
+        let layout = WebInspectorTextLayout()
+        let scrollView = UIScrollView(frame: CGRect(x: 0, y: 0, width: 220, height: 240))
+        let viewport = WebInspectorTextViewport(textLayout: layout)
+        scrollView.addSubview(viewport)
+        viewport.frame = scrollView.bounds
+        layout.textContainer.size = CGSize(width: viewport.bounds.width, height: .greatestFiniteMagnitude)
+        let controller = layout.layoutManager.textViewportLayoutController
+
+        func appendMessage(_ text: String) throws {
+            context.apply(.messageAdded(Console.Message(
+                source: Console.Source(rawValue: "console-api"),
+                level: Console.Level(rawValue: "log"),
+                text: text
+            )))
+            let message = try #require(context.console.messages.last)
+            let offset = layout.textStorage.length
+            layout.replaceCharacters(
+                in: NSRange(location: offset, length: 0),
+                with: NSAttributedString(string: message.text + "\n", attributes: [.font: UIFont.systemFont(ofSize: 16)])
+            )
+            controller.layoutViewport()
+        }
+
+        try appendMessage("Ready")
+        let first = try #require(viewport.subviews.first as? WebInspectorTextFragmentView)
+        let message = "Reading a long console message that wraps to the next line\n    at load()"
+        try appendMessage(message)
+        let fragments = viewport.subviews.compactMap { $0 as? WebInspectorTextFragmentView }
+        let wrapped = try #require(fragments.first { $0.fragment.textLineFragments.count > 1 })
+        #expect(wrapped.frame.height > first.frame.height)
+        let text = layout.textStorage.string as NSString
+        #expect(text.hasPrefix("Ready\n"))
+        let stack = text.range(of: "at load()")
+        let stackView = try #require(fragments.first {
+            NSLocationInRange(stack.location, layout.nsRange(for: $0.fragment))
+        })
+        viewport.findColors = (.yellow, .orange)
+        viewport.decorateFindTextRange(text.range(of: message), style: .found)
+        #expect((wrapped.found?.rects.count ?? 0) > 1)
+        #expect(stackView.found != nil)
+        controller.layoutViewport()
+        #expect(wrapped.superview === viewport)
+        #expect(viewport.subviews.count == fragments.count)
+    }
+
+    @Test
     func textDocumentVendsRowParagraphsWithStableIdentity() throws {
         let document = DOMTreeTextDocument()
         let rows = makeRowDocumentRows(["alpha", "beta"])
         document.replaceDocument(with: attributedRowDocument(rows: rows), rowIndex: DOMTreeRowIndex(rows: rows))
 
         let firstParagraph = try #require(document.textContentStorage(
-            document.textContentStorage,
+            document.layout.contentStorage,
             textParagraphWith: rows[0].documentRange
         ) as? DOMTreeRowParagraph)
         let secondParagraph = try #require(document.textContentStorage(
-            document.textContentStorage,
+            document.layout.contentStorage,
             textParagraphWith: rows[1].documentRange
         ) as? DOMTreeRowParagraph)
 
@@ -190,12 +238,12 @@ struct DOMTreeTextViewTests {
         let document = DOMTreeTextDocument()
         let rows = makeRowDocumentRows(["alpha", "beta"])
         document.replaceDocument(with: attributedRowDocument(rows: rows), rowIndex: DOMTreeRowIndex(rows: rows))
-        document.textContainer.size = CGSize(width: 1_000, height: 1_000)
+        document.layout.textContainer.size = CGSize(width: 1_000, height: 1_000)
 
-        let fullRange = try #require(document.textRange(for: NSRange(location: 0, length: document.utf16Length)))
-        document.layoutManager.ensureLayout(for: fullRange)
+        let fullRange = try #require(document.layout.textRange(for: NSRange(location: 0, length: document.utf16Length)))
+        document.layout.layoutManager.ensureLayout(for: fullRange)
         var fragments: [NSTextLayoutFragment] = []
-        document.layoutManager.enumerateTextLayoutFragments(
+        document.layout.layoutManager.enumerateTextLayoutFragments(
             from: fullRange.location,
             options: []
         ) { fragment in
@@ -222,15 +270,15 @@ struct DOMTreeTextViewTests {
         )
 
         let firstParagraph = try #require(document.textContentStorage(
-            document.textContentStorage,
+            document.layout.contentStorage,
             textParagraphWith: nextRows[0].documentRange
         ) as? DOMTreeRowParagraph)
         let middleParagraph = try #require(document.textContentStorage(
-            document.textContentStorage,
+            document.layout.contentStorage,
             textParagraphWith: nextRows[1].documentRange
         ) as? DOMTreeRowParagraph)
         let lastParagraph = try #require(document.textContentStorage(
-            document.textContentStorage,
+            document.layout.contentStorage,
             textParagraphWith: nextRows[2].documentRange
         ) as? DOMTreeRowParagraph)
 
@@ -964,6 +1012,20 @@ struct DOMTreeTextViewTests {
     }
 
     @Test
+    func textViewportResizesWhenOnlyScrollInsetsChange() async throws {
+        let view = await makeTreeView(root: selectionRevealRaceDocument())
+        view.frame.size.width = 800
+        view.layoutIfNeeded()
+        let width = view.textContentView.frame.width
+
+        view.contentInset.left = 40
+        view.layoutSubviews()
+
+        #expect(view.textContentView.frame.width == width - 40)
+        #expect(view.contentSize.width == view.bounds.width - 40)
+    }
+
+    @Test
     func scrollingUsesViewportSurfacesWithoutRebuildingAllDecorations() async throws {
         let session = makeDOMTreeFixture(root: selectionRevealRaceDocument())
         let view = await makeTreeView(fixture: session)
@@ -986,7 +1048,7 @@ struct DOMTreeTextViewTests {
         #expect(didRenderRows)
         let match = (view.documentTextForTesting as NSString).range(of: "prefix-20")
         try #require(match.location != NSNotFound)
-        view.decorateFindTextRange(match, style: .found)
+        view.textContentView.decorateFindTextRange(match, style: .found)
         view.setContentOffset(.zero, animated: false)
         view.layoutSubviews()
         let maximumOffset = view.contentSize.height - view.bounds.height
@@ -999,15 +1061,15 @@ struct DOMTreeTextViewTests {
         )
         view.layoutSubviews()
 
-        #expect(view.fragmentSubviewCountForTesting > 0)
         #expect(view.updateContentDecorationsCallCountForTesting == 0)
-        let found = view.findHighlightRectsForTesting
-        try #require(!found.isEmpty)
-        view.decorateFindTextRange(match, style: .highlighted)
-        #expect(view.findHighlightRectsForTesting.isEmpty)
-        #expect(view.currentFindHighlightRectsForTesting == found)
-        view.clearFindDecorations()
-        #expect(view.currentFindHighlightRectsForTesting.isEmpty)
+        let fragments = view.textContentView.subviews.compactMap { $0 as? WebInspectorTextFragmentView }
+        let found = try #require(fragments.first { $0.found != nil })
+        let rects = try #require(found.found?.rects)
+        view.textContentView.decorateFindTextRange(match, style: .highlighted)
+        #expect(found.found == nil)
+        #expect(found.current?.rects == rects)
+        view.textContentView.clearFindDecorations()
+        #expect(found.current == nil)
     }
 
     @Test
