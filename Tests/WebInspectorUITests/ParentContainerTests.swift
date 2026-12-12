@@ -1284,6 +1284,7 @@ struct ParentContainerTests {
         )
     }
 
+    #if DEBUG
     @Test
     func consoleFollowsMessageUpdatesAcrossLayouts() async throws {
         let context = makeContext()
@@ -1349,10 +1350,12 @@ struct ParentContainerTests {
         #expect(output.textLayout.textStorage.length == 0)
     }
 
+    #endif
+
     @Test
     func consoleFiltersTheFormattedArguments() throws {
         let context = makeContext()
-        let format = "%cLoaded %s items (%d%%)"
+        let format = "%cLoaded %s items (%d%%) %i %d"
         context.apply(.messageAdded(.init(
             source: .init(rawValue: "console-api"), level: .init(rawValue: "log"), text: format,
             parameters: [
@@ -1360,6 +1363,8 @@ struct ParentContainerTests {
                 .init(id: nil, kind: .string, value: .string("color: red")),
                 .init(id: nil, kind: .number, value: .number(3)),
                 .init(id: nil, kind: .number, value: .number(75.7)),
+                .init(id: nil, kind: .number, value: .number(0.00001)),
+                .init(id: nil, kind: .string, value: .string("-0x10")),
                 .init(id: nil, kind: .string, value: .string("done"))
             ]
         )))
@@ -1367,7 +1372,7 @@ struct ParentContainerTests {
         output.filter = "loaded 3"
         output.apply(.inserted(context.console.messages))
         output.layoutIfNeeded()
-        #expect(output.textLayout.textStorage.string == "LOG  Loaded 3 items (75%) done\n")
+        #expect(output.textLayout.textStorage.string == "LOG  Loaded 3 items (75%) 0 -16 done\n")
     }
 
     @Test

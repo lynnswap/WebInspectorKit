@@ -76,16 +76,16 @@ public final class ConsoleMessage: WebInspectorModel {
         level = message.level
         kind = message.type
         text = message.text
-        let arguments = message.parameters.map(\.consoleText)
+        let arguments = message.parameters
         if arguments.isEmpty {
             textWithArguments = message.text
         } else if message.type?.rawValue == "timing" {
             // Timers carry the elapsed time separately from the arguments passed to timeLog.
-            textWithArguments = ([message.text] + arguments).joined(separator: " ")
-        } else if message.parameters.first?.kind == .string, arguments.count > 1 {
+            textWithArguments = ([message.text] + arguments.map(\.consoleText)).joined(separator: " ")
+        } else if arguments.first?.kind == .string, arguments.count > 1 {
             textWithArguments = Self.format(arguments)
         } else {
-            textWithArguments = arguments.joined(separator: " ")
+            textWithArguments = arguments.map(\.consoleText).joined(separator: " ")
         }
         url = message.url
         line = message.line
@@ -98,8 +98,8 @@ public final class ConsoleMessage: WebInspectorModel {
         self.targetID = targetID
     }
 
-    private static func format(_ arguments: [String]) -> String {
-        let format = arguments[0]
+    private static func format(_ arguments: [Runtime.RemoteObject]) -> String {
+        let format = arguments[0].consoleText
         var remaining = arguments.dropFirst()
         var result = ""
         var index = format.startIndex
@@ -116,16 +116,11 @@ public final class ConsoleMessage: WebInspectorModel {
             } else if let argument = remaining.first {
                 switch token {
                 case "s", "o", "O":
-                    result += argument
+                    result += argument.consoleText
                 case "d", "i":
-                    let scanner = Scanner(string: argument)
-                    if scanner.scanString("0x") != nil {
-                        result += scanner.scanUInt64(representation: .hexadecimal).map(String.init) ?? "NaN"
-                    } else {
-                        result += scanner.scanInt().map(String.init) ?? "NaN"
-                    }
+                    result += argument.numericText(integer: true)
                 case "f":
-                    result += Scanner(string: argument).scanDouble().map(Runtime.JSONValue.numberText) ?? "NaN"
+                    result += argument.numericText(integer: false)
                 case "c":
                     // CSS is consumed but does not style native inspector output.
                     break
@@ -141,7 +136,7 @@ public final class ConsoleMessage: WebInspectorModel {
             format.formIndex(after: &index)
         }
         if !remaining.isEmpty {
-            result += " " + remaining.joined(separator: " ")
+            result += " " + remaining.map(\.consoleText).joined(separator: " ")
         }
         return result
     }
@@ -153,6 +148,39 @@ public final class ConsoleMessage: WebInspectorModel {
 }
 
 private extension Runtime.RemoteObject {
+    func numericText(integer: Bool) -> String {
+        if case let .number(number) = value {
+            // JavaScript uses fixed notation in this range even when Swift prints an exponent.
+            if number == 0 { return "0" }
+            if !integer { return Runtime.JSONValue.numberText(number) }
+            if abs(number) >= 1e-6 && abs(number) < 1e21 {
+                let truncated = number.rounded(.towardZero)
+                return truncated == 0 ? "0" : Runtime.JSONValue.numberText(truncated)
+            }
+        }
+        var input = consoleText.drop(while: { $0.isWhitespace || $0 == "\u{feff}" })
+        let negative = input.first == "-"
+        if negative || input.first == "+" { input = input.dropFirst() }
+        let value: Double?
+        if integer {
+            if input.hasPrefix("0x") || input.hasPrefix("0X") {
+                let digits = input.dropFirst(2).prefix(while: \.isHexDigit)
+                value = digits.isEmpty ? nil : Double("0x" + digits + "p0")
+            } else {
+                value = Double(input.prefix { $0.isASCII && $0.isNumber })
+            }
+        } else if input.hasPrefix("Infinity") {
+            value = .infinity
+        } else {
+            let scanner = Scanner(string: String(input))
+            scanner.charactersToBeSkipped = nil
+            value = scanner.scanDouble()
+        }
+        guard let value else { return "NaN" }
+        if value == 0 { return "0" }
+        return Runtime.JSONValue.numberText(negative ? -value : value)
+    }
+
     var consoleText: String {
         if case let .string(text) = value { return text }
         if let description { return description }
@@ -168,7 +196,13 @@ private extension Runtime.RemoteObject {
 
 private extension Runtime.JSONValue {
     static func numberText(_ number: Double) -> String {
+        if number.isInfinite { return number.sign == .minus ? "-Infinity" : "Infinity" }
+        if number.isNaN { return "NaN" }
         let value = String(number)
+        if value.contains("e"), abs(number) >= 1e-6, abs(number) < 1e21,
+           let decimal = Decimal(string: value, locale: Locale(identifier: "en_US_POSIX")) {
+            return decimal.description
+        }
         return value.hasSuffix(".0") ? String(value.dropLast(2)) : value
     }
 
