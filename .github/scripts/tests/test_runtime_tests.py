@@ -293,6 +293,21 @@ class RuntimeExecutionTests(unittest.TestCase):
         self.assertIn("| iOS 27.0 / workspace | Failed |", self.summary.read_text())
         self.assertIn("| macOS 27.0 / workspace | Passed |", self.summary.read_text())
 
+    def test_failed_shutdown_requires_confirmation_for_the_borrowed_simulator(self):
+        borrowed = {"udid": "borrowed", "state": "Booted"}
+        stopped = dict(borrowed, state="Shutdown")
+        unrelated = dict(stopped, udid="other")
+        def devices(*items):
+            return json.dumps({"devices": {"runtime": list(items)}})
+        error = subprocess.CalledProcessError(149, ["xcrun", "simctl", "shutdown", "borrowed"])
+        with patch.object(runner, "run_logged", side_effect=error):
+            with patch.object(runner, "simctl", side_effect=[devices(borrowed), devices(stopped)]):
+                runner.cleanup_device("borrowed", "runtime", False, self.root / "cleanup.log")
+            for remaining in (devices(borrowed, unrelated), devices(unrelated)):
+                with patch.object(runner, "simctl", side_effect=[devices(borrowed), remaining]):
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        runner.cleanup_device("borrowed", "runtime", False, self.root / "cleanup.log")
+
     def test_watchdog_shutdown_does_not_cause_a_second_cleanup_failure(self):
         installed = self.runtimes[-1]
         devices = json.dumps({"devices": {installed["identifier"]: [
