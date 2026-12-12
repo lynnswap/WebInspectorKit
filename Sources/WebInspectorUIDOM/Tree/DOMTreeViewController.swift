@@ -74,7 +74,7 @@ package final class DOMTreeViewController: UIViewController {
 
     override package func loadView() {
         treeView.backgroundColor = webInspectorBackgroundPolicy.backgroundColor
-        treeView.accessibilityIdentifier = "WebInspector.DOM.Tree.NativeTextView"
+        treeView.textContentView.accessibilityIdentifier = "WebInspector.DOM.Tree.NativeTextView"
         view = treeView
     }
 
