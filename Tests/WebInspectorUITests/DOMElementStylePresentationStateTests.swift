@@ -365,15 +365,15 @@ struct DOMElementStyleSnapshotCoordinatorTests {
         let style = CSS.Style(
             id: CSS.Style.ID(styleID),
             properties: [
-                property(id: "\(styleID):0", name: "margin", value: marginValue, text: marginText),
-                property(id: "\(styleID):1", name: "padding", value: "8px", text: "padding: 8px;"),
+                property(id: CSS.Property.ID(styleID: .init(styleID), index: 0), name: "margin", value: marginValue, text: marginText),
+                property(id: CSS.Property.ID(styleID: .init(styleID), index: 1), name: "padding", value: "8px", text: "padding: 8px;"),
             ],
             cssText: "\(marginText)\npadding: 8px;",
             isEditable: true
         )
         return CSS.MatchedStyles(matchedRules: [
             CSS.Rule(
-                id: CSS.Rule.ID("rule-\(styleIDSuffix)"),
+                id: CSS.Rule.ID(position: .init(styleSheetID: .init("rule-\(styleIDSuffix)"), ordinal: 0)),
                 selectorList: CSS.Rule.SelectorList(selectors: [selector], text: selector),
                 origin: CSS.Origin(rawValue: "author"),
                 style: style
@@ -389,7 +389,7 @@ struct DOMElementStyleSnapshotCoordinatorTests {
             id: CSS.Style.ID("style-variables-body"),
             properties: [
                 property(
-                    id: "style-variables-body:0",
+                    id: CSS.Property.ID(styleID: .init("style-variables-body"), index: 0),
                     name: "color",
                     value: "var(--used)",
                     text: "color: var(--used);"
@@ -402,13 +402,13 @@ struct DOMElementStyleSnapshotCoordinatorTests {
             id: CSS.Style.ID("style-variables-root"),
             properties: [
                 property(
-                    id: "style-variables-root:0",
+                    id: CSS.Property.ID(styleID: .init("style-variables-root"), index: 0),
                     name: "--used",
                     value: "#111",
                     text: "--used: #111;"
                 ),
                 property(
-                    id: "style-variables-root:1",
+                    id: CSS.Property.ID(styleID: .init("style-variables-root"), index: 1),
                     name: unusedVariableName,
                     value: "red",
                     text: "\(unusedVariableName): red;"
@@ -423,7 +423,7 @@ struct DOMElementStyleSnapshotCoordinatorTests {
         ) + [
             CSS.MatchedStyles.InheritedEntry(matchedRules: [
                 CSS.Rule(
-                    id: CSS.Rule.ID("rule-variables-root"),
+                    id: CSS.Rule.ID(position: .init(styleSheetID: .init("rule-variables-root"), ordinal: 0)),
                     selectorList: CSS.Rule.SelectorList(selectors: [":root"], text: ":root"),
                     origin: CSS.Origin(rawValue: "author"),
                     style: rootStyle
@@ -433,7 +433,7 @@ struct DOMElementStyleSnapshotCoordinatorTests {
         return CSS.MatchedStyles(
             matchedRules: [
                 CSS.Rule(
-                    id: CSS.Rule.ID("rule-variables-body"),
+                    id: CSS.Rule.ID(position: .init(styleSheetID: .init("rule-variables-body"), ordinal: 0)),
                     selectorList: CSS.Rule.SelectorList(selectors: ["body"], text: "body"),
                     origin: CSS.Origin(rawValue: "author"),
                     style: bodyStyle
@@ -444,13 +444,13 @@ struct DOMElementStyleSnapshotCoordinatorTests {
     }
 
     private func property(
-        id: String,
+        id: CSS.Property.ID,
         name: String,
         value: String,
         text: String
     ) -> CSS.Property {
         CSS.Property(
-            id: CSS.Property.ID(id),
+            id: id,
             name: name,
             value: value,
             text: text,

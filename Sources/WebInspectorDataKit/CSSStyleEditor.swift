@@ -35,7 +35,7 @@ final class CSSStyleEditor {
 
         func submittedDeclaration(
             in styles: CSSStyles,
-            propertyID: CSSStyleProperty.ID
+            propertyID: CSS.Property.ID
         ) -> CSSDeclarationIdentity? {
             switch self {
             case let .setProperty(enabled):
@@ -103,7 +103,7 @@ final class CSSStyleEditor {
     private var refreshTask: Task<Void, Never>?
     private var refreshGeneration = 0
     private var isHydrationActive = false
-    private var toggleOperations: [CSSStyleProperty.ID: ToggleOperation] = [:]
+    private var toggleOperations: [CSS.Property.ID: ToggleOperation] = [:]
 
     init(domainEnablement: WebInspectorDomainEnablementRegistry) {
         trackingLeases = CSSStyleTrackingLeases(domainEnablement: domainEnablement)
@@ -374,7 +374,7 @@ final class CSSStyleEditor {
     // MARK: - Editing
 
     func setProperty(
-        _ id: CSSStyleProperty.ID,
+        _ id: CSS.Property.ID,
         enabled: Bool,
         registersUndo: Bool,
         in context: WebInspectorContext
@@ -390,7 +390,7 @@ final class CSSStyleEditor {
 
     func setDeclarationText(
         _ text: String,
-        for id: CSSStyleProperty.ID,
+        for id: CSS.Property.ID,
         registersUndo: Bool,
         in context: WebInspectorContext
     ) async throws {
@@ -405,7 +405,7 @@ final class CSSStyleEditor {
 
     private func setStyleText(
         _ mutation: StyleTextMutation,
-        for id: CSSStyleProperty.ID,
+        for id: CSS.Property.ID,
         staleMessage: String,
         registersUndo: Bool,
         in context: WebInspectorContext
@@ -479,15 +479,14 @@ final class CSSStyleEditor {
 
     func setRuleSelector(
         _ selector: String,
-        for id: CSSStyleRule.ID,
+        for id: CSS.Rule.ID,
         registersUndo: Bool,
         in context: WebInspectorContext
     ) async throws {
-        let proxyID = id.proxyID
-        let target = try context.cssTarget(owning: proxyID)
+        let target = try context.cssTarget(owning: id)
         let submissionAuthority = mutationAuthority(
             target: target,
-            styleSheetID: proxyID.owningStyleSheetID,
+            styleSheetID: id.owningStyleSheetID,
             tracksStyleSheetContentRevision: true,
             in: context
         )
@@ -495,10 +494,10 @@ final class CSSStyleEditor {
             try validate(submissionAuthority, in: context)
             let commandAuthority = mutationAuthority(
                 target: target,
-                styleSheetID: proxyID.owningStyleSheetID,
+                styleSheetID: id.owningStyleSheetID,
                 in: context
             )
-            _ = try await target.css.setRuleSelector(proxyID, selector: selector)
+            _ = try await target.css.setRuleSelector(id, selector: selector)
             try validate(commandAuthority, in: context)
             try await WebInspectorContext.markDOMUndoableStateIfNeeded(on: target, registersUndo: registersUndo)
             try validate(commandAuthority, in: context)
@@ -532,7 +531,7 @@ final class CSSStyleEditor {
     /// - Returns: `false` when the property cannot be toggled now.
     @discardableResult
     func requestSetProperty(
-        _ id: CSSStyleProperty.ID,
+        _ id: CSS.Property.ID,
         enabled: Bool,
         registersUndo: Bool,
         in context: WebInspectorContext
@@ -606,7 +605,7 @@ final class CSSStyleEditor {
 
     private func performRequestedStyleTextMutation(
         _ mutation: StyleTextMutation,
-        propertyID: CSSStyleProperty.ID,
+        propertyID: CSS.Property.ID,
         submittedDeclaration: CSSDeclarationIdentity,
         node: DOMNode,
         styles: CSSStyles,
@@ -678,7 +677,7 @@ final class CSSStyleEditor {
         styles: CSSStyles,
         target: WebInspectorTarget,
         submissionAuthority: MutationAuthority,
-        propertyID: CSSStyleProperty.ID,
+        propertyID: CSS.Property.ID,
         operation: ToggleOperation,
         context: WeakContextReference
     ) async throws {
@@ -837,7 +836,7 @@ final class CSSStyleEditor {
         node: DOMNode,
         generation: Int,
         submissionAuthority: MutationAuthority,
-        propertyID: CSSStyleProperty.ID,
+        propertyID: CSS.Property.ID,
         operation: ToggleOperation,
         in context: WebInspectorContext
     ) throws {
@@ -905,21 +904,21 @@ final class CSSStyleEditor {
         }
     }
 
-    private func beginToggleOperation(for id: CSSStyleProperty.ID) -> ToggleOperation {
+    private func beginToggleOperation(for id: CSS.Property.ID) -> ToggleOperation {
         let operation = ToggleOperation()
         toggleOperations[id] = operation
         return operation
     }
 
     private func isCurrentToggleOperation(
-        for id: CSSStyleProperty.ID,
+        for id: CSS.Property.ID,
         operation: ToggleOperation
     ) -> Bool {
         toggleOperations[id] === operation
     }
 
     private func validateToggleOperation(
-        _ id: CSSStyleProperty.ID,
+        _ id: CSS.Property.ID,
         operation: ToggleOperation
     ) throws {
         guard isCurrentToggleOperation(for: id, operation: operation) else {
@@ -928,7 +927,7 @@ final class CSSStyleEditor {
     }
 
     private func finishToggleOperation(
-        for id: CSSStyleProperty.ID,
+        for id: CSS.Property.ID,
         operation: ToggleOperation
     ) {
         guard toggleOperations[id] === operation else {

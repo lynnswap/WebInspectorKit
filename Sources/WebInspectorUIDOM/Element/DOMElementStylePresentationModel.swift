@@ -1,12 +1,13 @@
 #if canImport(UIKit)
 import WebInspectorUIBase
 import WebInspectorDataKit
+import WebInspectorProxyKit
 import UIKit
 
 @MainActor
 package struct DOMElementStylePresentationItemIdentifier: Hashable {
     package enum Kind: Hashable {
-        case property(propertyID: CSSStyleProperty.ID, propertyIndex: Int)
+        case property(propertyID: CSS.Property.ID, propertyIndex: Int)
         case hiddenUnusedVariables(count: Int)
     }
 
@@ -144,11 +145,11 @@ package final class DOMElementStyleSnapshotCoordinator {
         var value: String
         var priority: String?
         var text: String?
-        var status: CSSStyleProperty.Status
+        var status: CSS.Status
         var isEditable: Bool
         var isModifiedByInspector: Bool
 
-        init(_ property: CSSStyleProperty) {
+        init(_ property: CSS.Property) {
             name = property.name
             value = property.value
             priority = property.priority
@@ -262,7 +263,7 @@ package final class DOMElementStyleSnapshotCoordinator {
     package func property(
         for item: DOMElementStylePresentationItemIdentifier,
         in section: CSSStyleSection
-    ) -> CSSStyleProperty? {
+    ) -> CSS.Property? {
         guard case let .property(propertyID, _) = item.kind else {
             return nil
         }

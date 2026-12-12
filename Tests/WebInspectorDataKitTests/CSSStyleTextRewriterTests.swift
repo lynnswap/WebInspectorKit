@@ -242,7 +242,7 @@ private func rewriterProperty(
     index: Int = 0
 ) -> CSS.Property {
     CSS.Property(
-        id: CSS.Property.ID("style:\(index)"),
+        id: CSS.Property.ID(styleID: .init("style"), index: index),
         name: name,
         value: value,
         text: text,

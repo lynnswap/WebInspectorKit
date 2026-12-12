@@ -210,7 +210,7 @@ public final class CSSInspector {
 
     /// Enables or disables a CSS declaration.
     public func setProperty(
-        _ propertyID: CSSStyleProperty.ID,
+        _ propertyID: CSS.Property.ID,
         enabled: Bool,
         registersUndo: Bool = true
     ) async throws {
@@ -225,7 +225,7 @@ public final class CSSInspector {
     /// property is already running.
     @discardableResult
     public func requestSetProperty(
-        _ propertyID: CSSStyleProperty.ID,
+        _ propertyID: CSS.Property.ID,
         enabled: Bool,
         registersUndo: Bool = true
     ) -> Bool {
@@ -235,7 +235,7 @@ public final class CSSInspector {
     /// Replaces the declaration text for a CSS property.
     public func setDeclarationText(
         _ text: String,
-        for propertyID: CSSStyleProperty.ID,
+        for propertyID: CSS.Property.ID,
         registersUndo: Bool = true
     ) async throws {
         try await context.setCSSDeclarationText(text, for: propertyID, registersUndo: registersUndo)
@@ -244,7 +244,7 @@ public final class CSSInspector {
     /// Replaces a CSS rule selector.
     public func setRuleSelector(
         _ selector: String,
-        for ruleID: CSSStyleRule.ID,
+        for ruleID: CSS.Rule.ID,
         registersUndo: Bool = true
     ) async throws {
         try await context.setCSSRuleSelector(selector, for: ruleID, registersUndo: registersUndo)

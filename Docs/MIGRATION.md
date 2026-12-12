@@ -142,6 +142,31 @@ For an existing array of `DOM.Attribute`, replace `attributeList: list`
 with `attributes: DOM.Attributes(list)` and remove the separate dictionary.
 Import `WebInspectorProxyKit` to name these types explicitly.
 
+### CSS declarations
+
+A `CSSStyleSection` uses the same style and property types as ProxyKit.
+You can still read and edit them with just `import WebInspectorDataKit`.
+Pass the ID from the loaded declaration to the editor. The old string
+initializers and `rawValue` accessors for style, property and rule IDs are gone.
+
+```swift
+if let property = inspector.dom.selectedNode?.elementStyles?.sections.first?.style.properties.first,
+   property.isEditable {
+    try await inspector.css.setProperty(property.id, enabled: !property.isEnabled)
+}
+```
+
+Import `WebInspectorProxyKit` when you need to name the shared types explicitly.
+
+| Before | After |
+| --- | --- |
+| `CSSStyle`, `CSSStyleRule` | `CSS.Style`, `CSS.Rule` |
+| `CSSStyleProperty`, `CSSComputedProperty` | `CSS.Property`, `CSS.ComputedProperty` |
+| `CSSStyleProperty.Status`, `CSSStyleRule.Origin` | `CSS.Status`, `CSS.Origin` |
+| `rule.selectors`, `rule.selectorText`, `rule.selectorRange` | `rule.selectorList.selectors`, `rule.selectorList.text`, `rule.selectorList.range` |
+
+`section.title` now always returns a string. Remove any optional binding for it.
+
 ### Queries and fetched results become ordered collections
 
 `NetworkRequestQuery`, `ConsoleMessageQuery`, `WebInspectorFetchedResults`,

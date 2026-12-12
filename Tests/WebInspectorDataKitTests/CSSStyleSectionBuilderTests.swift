@@ -149,7 +149,7 @@ func sectionBuilderMakesNoSectionsWithoutInlineStyles() throws {
     let sections = CSSStyleSectionBuilder.makeSections(matched: matched, inline: nil)
 
     #expect(sections.map(\.kind) == [.rule])
-    #expect(sections.first?.rule?.selectorText == ".only")
+    #expect(sections.first?.rule?.selectorList.text == ".only")
 }
 
 private func builderRule(
@@ -158,7 +158,7 @@ private func builderRule(
     style: CSS.Style? = nil
 ) -> CSS.Rule {
     CSS.Rule(
-        id: CSS.Rule.ID(selector),
+        id: CSS.Rule.ID(position: .init(styleSheetID: .init(selector), ordinal: 0)),
         selectorList: CSS.Rule.SelectorList(selectors: [selector], text: selector),
         origin: origin,
         style: style ?? builderStyle(id: selector)
@@ -184,7 +184,7 @@ private func builderProperty(
     index: Int = 0
 ) -> CSS.Property {
     CSS.Property(
-        id: CSS.Property.ID("style:\(index)"),
+        id: CSS.Property.ID(styleID: .init("style"), index: index),
         name: name,
         value: value,
         text: text,

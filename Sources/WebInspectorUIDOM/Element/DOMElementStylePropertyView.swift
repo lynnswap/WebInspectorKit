@@ -1,15 +1,16 @@
 #if canImport(UIKit)
 import WebInspectorUIBase
 import WebInspectorDataKit
+import WebInspectorProxyKit
 import UIKit
 
 @MainActor
 package final class DOMElementStylePropertyView: UIView {
-    package typealias ToggleAction = @MainActor (CSSStyleProperty.ID, Bool) -> Bool
+    package typealias ToggleAction = @MainActor (CSS.Property.ID, Bool) -> Bool
 
     private let declarationTextView = UITextView()
     private let toggleSwitch = UISwitch()
-    private var property: CSSStyleProperty?
+    private var property: CSS.Property?
     private var toggleAction: ToggleAction?
 
     override package init(frame: CGRect) {
@@ -23,14 +24,14 @@ package final class DOMElementStylePropertyView: UIView {
     }
 
     package func bind(
-        property: CSSStyleProperty,
+        property: CSS.Property,
         onToggle: ToggleAction? = nil
     ) {
         render(property: property, onToggle: onToggle)
     }
 
     package func render(
-        property: CSSStyleProperty,
+        property: CSS.Property,
         onToggle: ToggleAction? = nil
     ) {
         self.property = property
@@ -86,23 +87,23 @@ package final class DOMElementStylePropertyView: UIView {
         ])
     }
 
-    private func renderAll(from property: CSSStyleProperty) {
+    private func renderAll(from property: CSS.Property) {
         renderDeclaration(from: property)
         renderToggleState(from: property)
         renderToggleAccessibility(from: property)
         renderRowAccessibility(from: property)
     }
 
-    private func renderDeclaration(from property: CSSStyleProperty) {
+    private func renderDeclaration(from property: CSS.Property) {
         declarationTextView.attributedText = declarationText(for: property)
     }
 
-    private func renderToggleState(from property: CSSStyleProperty, animated: Bool = false) {
+    private func renderToggleState(from property: CSS.Property, animated: Bool = false) {
         toggleSwitch.setOn(property.isEnabled, animated: animated)
         toggleSwitch.isEnabled = canToggle(property)
     }
 
-    private func renderToggleAccessibility(from property: CSSStyleProperty) {
+    private func renderToggleAccessibility(from property: CSS.Property) {
         toggleSwitch.accessibilityLabel = String(
             localized: LocalizedStringResource(
                 "dom.element.styles.toggle_property.accessibility_label",
@@ -112,7 +113,7 @@ package final class DOMElementStylePropertyView: UIView {
         )
     }
 
-    private func renderRowAccessibility(from property: CSSStyleProperty) {
+    private func renderRowAccessibility(from property: CSS.Property) {
         accessibilityIdentifier = "WebInspector.DOM.Element.StyleProperty.\(property.name)"
         accessibilityLabel = accessibilityLabel(for: property)
         accessibilityValue = accessibilityValue(for: property)
@@ -136,11 +137,11 @@ package final class DOMElementStylePropertyView: UIView {
         }
     }
 
-    private func canToggle(_ property: CSSStyleProperty) -> Bool {
+    private func canToggle(_ property: CSS.Property) -> Bool {
         property.isEditable && toggleAction != nil
     }
 
-    private func declarationText(for property: CSSStyleProperty) -> NSAttributedString {
+    private func declarationText(for property: CSS.Property) -> NSAttributedString {
         var attributes: [NSAttributedString.Key: Any] = [
             .font: declarationTextView.font ?? .preferredFont(forTextStyle: .body),
             .foregroundColor: property.status == .disabled ? UIColor.secondaryLabel : UIColor.label,
@@ -151,7 +152,7 @@ package final class DOMElementStylePropertyView: UIView {
         return NSAttributedString(string: declarationDisplayText(for: property), attributes: attributes)
     }
 
-    private func declarationDisplayText(for property: CSSStyleProperty) -> String {
+    private func declarationDisplayText(for property: CSS.Property) -> String {
         let declaration: String
         if property.status == .disabled {
             declaration = property.text ?? "/* \(declarationSourceText(for: property)) */"
@@ -161,7 +162,7 @@ package final class DOMElementStylePropertyView: UIView {
         return normalizedSingleLineDeclaration(declaration)
     }
 
-    private func declarationSourceText(for property: CSSStyleProperty) -> String {
+    private func declarationSourceText(for property: CSS.Property) -> String {
         var declaration = "\(property.name): \(property.value)"
         if let priority = property.priority, !priority.isEmpty {
             declaration += " !\(priority)"
@@ -177,11 +178,11 @@ package final class DOMElementStylePropertyView: UIView {
             .joined(separator: " ")
     }
 
-    private func accessibilityLabel(for property: CSSStyleProperty) -> String {
+    private func accessibilityLabel(for property: CSS.Property) -> String {
         declarationDisplayText(for: property)
     }
 
-    private func accessibilityValue(for property: CSSStyleProperty) -> String {
+    private func accessibilityValue(for property: CSS.Property) -> String {
         var states = [
             property.isEnabled
                 ? String(localized: "dom.element.styles.property_enabled.accessibility_value", bundle: WebInspectorUILocalization.bundle)
@@ -209,7 +210,7 @@ package final class DOMElementStylePropertyView: UIView {
         // Static preview: values do not observe, so re-render the row
         // locally with the toggled value.
         let row = DOMElementStylePropertyView()
-        @MainActor func renderRow(_ property: CSSStyleProperty) {
+        @MainActor func renderRow(_ property: CSS.Property) {
             row.render(property: property) { _, enabled in
                 renderRow(DOMElementStylePropertyViewPreviewData.toggled(property, enabled: enabled))
                 return true
@@ -224,7 +225,7 @@ package final class DOMElementStylePropertyView: UIView {
 
 @MainActor
 private enum DOMElementStylePropertyViewPreviewData {
-    static func sourceText(for property: CSSStyleProperty) -> String {
+    static func sourceText(for property: CSS.Property) -> String {
         var text = "\(property.name): \(property.value)"
         if let priority = property.priority, !priority.isEmpty {
             text += " !\(priority)"
@@ -232,8 +233,8 @@ private enum DOMElementStylePropertyViewPreviewData {
         return text + ";"
     }
 
-    static func toggled(_ property: CSSStyleProperty, enabled: Bool) -> CSSStyleProperty {
-        CSSStyleProperty(
+    static func toggled(_ property: CSS.Property, enabled: Bool) -> CSS.Property {
+        CSS.Property(
             id: property.id,
             name: property.name,
             value: property.value,
@@ -244,34 +245,34 @@ private enum DOMElementStylePropertyViewPreviewData {
         )
     }
 
-    static func makeProperties() -> [CSSStyleProperty] {
+    static func makeProperties() -> [CSS.Property] {
         [
-            CSSStyleProperty(
-                id: CSSStyleProperty.ID("preview-margin"),
+            CSS.Property(
+                id: CSS.Property.ID(styleID: .init("preview-style"), index: 0),
                 name: "margin",
                 value: "0",
                 text: "margin: 0;",
                 status: .active,
                 isEditable: true
             ),
-            CSSStyleProperty(
-                id: CSSStyleProperty.ID("preview-box-sizing"),
+            CSS.Property(
+                id: CSS.Property.ID(styleID: .init("preview-style"), index: 1),
                 name: "box-sizing",
                 value: "border-box",
                 text: "/* box-sizing: border-box; */",
                 status: .disabled,
                 isEditable: true
             ),
-            CSSStyleProperty(
-                id: CSSStyleProperty.ID("preview-font-size"),
+            CSS.Property(
+                id: CSS.Property.ID(styleID: .init("preview-style"), index: 2),
                 name: "font-size",
                 value: "12px",
                 text: "font-size: 12px;",
                 status: .inactive,
                 isEditable: true
             ),
-            CSSStyleProperty(
-                id: CSSStyleProperty.ID("preview-margin-top"),
+            CSS.Property(
+                id: CSS.Property.ID(styleID: .init("preview-style"), index: 3),
                 name: "margin-top",
                 value: "0",
                 implicit: true

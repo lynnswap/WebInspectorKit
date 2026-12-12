@@ -87,7 +87,6 @@ access with no model layer.
 - ``RuntimeEvaluation``
 - ``CSSStyles``
 - ``CSSStyleSection``
-- ``CSSStyleProperty``
 
 ### Domains
 

@@ -1165,7 +1165,7 @@ func cssMutationRejectsReusedStyleIDAfterRuleInsertion() async throws {
     )
     let element = try await waitForChild(in: context)
     let submittedStyle = cssSinglePropertyStyle(
-        id: CSS.Style.ID("rule-sheet\u{1F}0"),
+        id: CSS.Style.ID(position: .init(styleSheetID: .init("rule-sheet"), ordinal: 0)),
         name: "color",
         value: "red"
     )
@@ -1181,12 +1181,12 @@ func cssMutationRejectsReusedStyleIDAfterRuleInsertion() async throws {
     await runtime.backend.emit(.styleSheetChanged(CSS.StyleSheet.ID("rule-sheet")), target: target)
     try await waitUntil { styles.phase == .needsRefresh }
     let insertedStyle = cssSinglePropertyStyle(
-        id: CSS.Style.ID("rule-sheet\u{1F}0"),
+        id: CSS.Style.ID(position: .init(styleSheetID: .init("rule-sheet"), ordinal: 0)),
         name: "color",
         value: "red"
     )
     let shiftedOriginalStyle = cssSinglePropertyStyle(
-        id: CSS.Style.ID("rule-sheet\u{1F}1"),
+        id: CSS.Style.ID(position: .init(styleSheetID: .init("rule-sheet"), ordinal: 1)),
         name: "color",
         value: "red"
     )
@@ -1247,7 +1247,7 @@ func selectingDOMNodeLoadsInlineAndAttributesStyleSections() async throws {
                 id: CSS.Style.ID("style-inline"),
                 properties: [
                     CSS.Property(
-                        id: CSS.Property.ID("inline-color"),
+                        id: CSS.Property.ID(styleID: .init("style-inline"), index: 0),
                         name: "color",
                         value: "red",
                         text: "color: red;",
@@ -1260,7 +1260,7 @@ func selectingDOMNodeLoadsInlineAndAttributesStyleSections() async throws {
             attributesStyle: CSS.Style(
                 id: CSS.Style.ID("style-attributes"),
                 properties: [
-                    CSS.Property(id: CSS.Property.ID("attribute-width"), name: "width", value: "100px")
+                    CSS.Property(id: CSS.Property.ID(styleID: .init("style-attributes"), index: 0), name: "width", value: "100px")
                 ]
             )
         ),
@@ -1370,7 +1370,7 @@ func requestSetCSSPropertyTogglesDeclarationAndRefreshesStyles() async throws {
         id: CSS.Style.ID("style-1"),
         properties: [
             CSS.Property(
-                id: CSS.Property.ID("property-1"),
+                id: CSS.Property.ID(styleID: .init("style-1"), index: 0),
                 name: "display",
                 value: "grid",
                 text: "/* display: grid; */",
@@ -1446,7 +1446,7 @@ func setCSSDeclarationTextRewritesStyleTextAndMarksUndoableState() async throws 
         id: CSS.Style.ID("style-1"),
         properties: [
             CSS.Property(
-                id: CSS.Property.ID("property-1"),
+                id: CSS.Property.ID(styleID: .init("style-1"), index: 0),
                 name: "display",
                 value: "flex",
                 text: "display: flex;",
@@ -1484,12 +1484,14 @@ func cssRuleSelectorEditsMarkUndoableStateOnOwningTarget() async throws {
     let runtime = try await WebInspectorProxyTestRuntime.start()
     let (_, context) = try await startContext(runtime: runtime)
     let frameTarget = await runtime.proxy.installTargetForTesting(kind: .frame)
-    let proxyRuleID = CSS.Rule.ID("frame-rule", scopedToTargetRawValue: frameTarget.id.rawValue)
-    let ruleID = CSSStyleRule.ID(proxyRuleID)
+    let ruleID = CSS.Rule.ID(position: .init(
+        styleSheetID: .init("frame-rule", scopedToTargetRawValue: frameTarget.id.rawValue),
+        ordinal: 0
+    ))
 
     await runtime.backend.enqueue(
         CSS.Rule(
-            id: proxyRuleID,
+            id: ruleID,
             selectorList: CSS.Rule.SelectorList(selectors: [".updated"], text: ".updated"),
             origin: CSS.Origin(rawValue: "regular"),
             style: CSS.Style(id: CSS.Style.ID("frame-style", scopedToTargetRawValue: frameTarget.id.rawValue))
@@ -1505,7 +1507,7 @@ func cssRuleSelectorEditsMarkUndoableStateOnOwningTarget() async throws {
     let setRuleSelector = try #require(commands.first { $0.domain == "CSS" && $0.method == "setRuleSelector" })
     #expect(setRuleSelector.targetID == frameTarget.id)
     #expect(setRuleSelector.route == RoutingTargetID(frameTarget.id.rawValue))
-    #expect(setRuleSelector.payload.cast(as: CSS.SetRuleSelectorPayload.self)?.id == proxyRuleID)
+    #expect(setRuleSelector.payload.cast(as: CSS.SetRuleSelectorPayload.self)?.id == ruleID)
 
     let markUndoableState = try #require(commands.first { $0.domain == "DOM" && $0.method == "markUndoableState" })
     #expect(markUndoableState.targetID == frameTarget.id)
@@ -1537,7 +1539,7 @@ func requestSetCSSPropertyRefusesNonEditableAndRefreshesStaleProperties() async 
                     id: CSS.Style.ID("style-ua"),
                     properties: [
                         CSS.Property(
-                            id: CSS.Property.ID("property-ua"),
+                            id: CSS.Property.ID(styleID: .init("style-ua"), index: 0),
                             name: "display",
                             value: "block",
                             text: "display: block;",
@@ -1555,7 +1557,7 @@ func requestSetCSSPropertyRefusesNonEditableAndRefreshesStaleProperties() async 
                     id: CSS.Style.ID("style-1"),
                     properties: [
                         CSS.Property(
-                            id: CSS.Property.ID("property-1"),
+                            id: CSS.Property.ID(styleID: .init("style-1"), index: 0),
                             name: "display",
                             value: "grid",
                             text: "display: grid;",
@@ -1596,7 +1598,7 @@ func requestSetCSSPropertyRefusesNonEditableAndRefreshesStaleProperties() async 
             id: CSS.Style.ID("style-1"),
             properties: [
                 CSS.Property(
-                    id: CSS.Property.ID("property-1"),
+                    id: CSS.Property.ID(styleID: .init("style-1"), index: 0),
                     name: "display",
                     value: "grid",
                     text: "/* display: grid; */",
@@ -1636,7 +1638,7 @@ func lateCSSPropertyReplyDoesNotApplyToReplacementDocument() async throws {
         id: CSS.Style.ID("style-1"),
         properties: [
             CSS.Property(
-                id: CSS.Property.ID("property-1"),
+                id: CSS.Property.ID(styleID: .init("style-1"), index: 0),
                 name: "display",
                 value: "none",
                 text: "/* display: grid; */",
@@ -1686,7 +1688,7 @@ func lateCSSDeclarationReplyDoesNotApplyToReplacementStyles() async throws {
         id: CSS.Style.ID("style-1"),
         properties: [
             CSS.Property(
-                id: CSS.Property.ID("property-1"),
+                id: CSS.Property.ID(styleID: .init("style-1"), index: 0),
                 name: "display",
                 value: "flex",
                 text: "display: flex;",
@@ -1721,13 +1723,13 @@ func lateCSSDeclarationReplyDoesNotApplyToReplacementStyles() async throws {
 func lateCSSRuleReplyDoesNotRecordUndoAfterDocumentReset() async throws {
     let runtime = try await WebInspectorProxyTestRuntime.start()
     let (_, context) = try await startContext(runtime: runtime)
-    let ruleID = CSSStyleRule.ID("late-rule")
+    let ruleID = CSS.Rule.ID(position: .init(styleSheetID: .init("late-rule"), ordinal: 0))
     let mutationGate = WebInspectorTestGate()
 
     await runtime.backend.hold(domain: "CSS", method: "setRuleSelector", gate: mutationGate)
     await runtime.backend.enqueue(
         CSS.Rule(
-            id: ruleID.proxyID,
+            id: ruleID,
             selectorList: CSS.Rule.SelectorList(selectors: [".updated"], text: ".updated"),
             origin: CSS.Origin(rawValue: "regular"),
             style: CSS.Style(id: CSS.Style.ID("late-rule-style"))
@@ -1792,11 +1794,7 @@ func childFrameNavigationRejectsLateStyleSheetAndRuleReplies() async throws {
         "child-sheet",
         scopedToTargetRawValue: frameTargetID.rawValue
     )
-    let ruleProxyID = CSS.Rule.ID(
-        "child-sheet\u{1F}1",
-        scopedToTargetRawValue: frameTargetID.rawValue
-    )
-    let ruleID = CSSStyleRule.ID(ruleProxyID)
+    let ruleID = CSS.Rule.ID(position: .init(styleSheetID: styleSheetID, ordinal: 1))
 
     let firstHeaderBaseline = context.eventPumpAppliedSequenceForTesting
     await runtime.backend.emit(
@@ -1857,13 +1855,10 @@ func childFrameNavigationRejectsLateStyleSheetAndRuleReplies() async throws {
     await runtime.backend.hold(domain: "CSS", method: "setRuleSelector", gate: ruleGate)
     await runtime.backend.enqueue(
         CSS.Rule(
-            id: ruleProxyID,
+            id: ruleID,
             selectorList: CSS.Rule.SelectorList(selectors: [".updated"], text: ".updated"),
             origin: CSS.Origin(rawValue: "regular"),
-            style: CSS.Style(id: CSS.Style.ID(
-                "child-sheet\u{1F}1",
-                scopedToTargetRawValue: frameTargetID.rawValue
-            ))
+            style: CSS.Style(id: CSS.Style.ID(position: .init(styleSheetID: styleSheetID, ordinal: 1)))
         ),
         for: "CSS",
         method: "setRuleSelector"
@@ -1973,11 +1968,7 @@ func removedAndReusedStyleSheetIDRejectsPriorMutationReply() async throws {
         "reused-sheet",
         scopedToTargetRawValue: frameTargetID.rawValue
     )
-    let ruleProxyID = CSS.Rule.ID(
-        "reused-sheet\u{1F}1",
-        scopedToTargetRawValue: frameTargetID.rawValue
-    )
-    let ruleID = CSSStyleRule.ID(ruleProxyID)
+    let ruleID = CSS.Rule.ID(position: .init(styleSheetID: styleSheetID, ordinal: 1))
 
     let firstHeaderBaseline = context.eventPumpAppliedSequenceForTesting
     await runtime.backend.emit(
@@ -1996,13 +1987,10 @@ func removedAndReusedStyleSheetIDRejectsPriorMutationReply() async throws {
     await runtime.backend.enqueue((), for: "CSS", method: "setStyleSheetText")
     await runtime.backend.enqueue(
         CSS.Rule(
-            id: ruleProxyID,
+            id: ruleID,
             selectorList: CSS.Rule.SelectorList(selectors: [".updated"], text: ".updated"),
             origin: CSS.Origin(rawValue: "regular"),
-            style: CSS.Style(id: CSS.Style.ID(
-                "reused-sheet\u{1F}1",
-                scopedToTargetRawValue: frameTargetID.rawValue
-            ))
+            style: CSS.Style(id: CSS.Style.ID(position: .init(styleSheetID: styleSheetID, ordinal: 1)))
         ),
         for: "CSS",
         method: "setRuleSelector"
@@ -2085,18 +2073,17 @@ func queuedRuleSelectorRejectsPositionalIDAfterStyleSheetReplacement() async thr
     let runtime = try await WebInspectorProxyTestRuntime.start()
     let (target, context) = try await startContext(runtime: runtime)
     let styleSheetID = CSS.StyleSheet.ID("queued-rule-sheet")
-    let ruleProxyID = CSS.Rule.ID("queued-rule-sheet\u{1F}0")
-    let ruleID = CSSStyleRule.ID(ruleProxyID)
+    let ruleID = CSS.Rule.ID(position: .init(styleSheetID: styleSheetID, ordinal: 0))
     let mutationGate = WebInspectorTestGate()
 
     await runtime.backend.hold(domain: "CSS", method: "setStyleSheetText", gate: mutationGate)
     await runtime.backend.enqueue((), for: "CSS", method: "setStyleSheetText")
     await runtime.backend.enqueue(
         CSS.Rule(
-            id: ruleProxyID,
+            id: ruleID,
             selectorList: CSS.Rule.SelectorList(selectors: [".updated"], text: ".updated"),
             origin: CSS.Origin(rawValue: "author"),
-            style: CSS.Style(id: CSS.Style.ID("queued-rule-sheet\u{1F}0"))
+            style: CSS.Style(id: CSS.Style.ID(position: .init(styleSheetID: styleSheetID, ordinal: 0)))
         ),
         for: "CSS",
         method: "setRuleSelector"
@@ -2140,17 +2127,16 @@ func ruleSelectorAcceptsItsOwnStyleSheetChangedEventBeforeReply() async throws {
     let runtime = try await WebInspectorProxyTestRuntime.start()
     let (target, context) = try await startContext(runtime: runtime)
     let styleSheetID = CSS.StyleSheet.ID("selector-own-event-sheet")
-    let ruleProxyID = CSS.Rule.ID("selector-own-event-sheet\u{1F}0")
-    let ruleID = CSSStyleRule.ID(ruleProxyID)
+    let ruleID = CSS.Rule.ID(position: .init(styleSheetID: styleSheetID, ordinal: 0))
     let mutationGate = WebInspectorTestGate()
 
     await runtime.backend.hold(domain: "CSS", method: "setRuleSelector", gate: mutationGate)
     await runtime.backend.enqueue(
         CSS.Rule(
-            id: ruleProxyID,
+            id: ruleID,
             selectorList: CSS.Rule.SelectorList(selectors: [".updated"], text: ".updated"),
             origin: CSS.Origin(rawValue: "author"),
-            style: CSS.Style(id: CSS.Style.ID("selector-own-event-sheet\u{1F}0"))
+            style: CSS.Style(id: CSS.Style.ID(position: .init(styleSheetID: styleSheetID, ordinal: 0)))
         ),
         for: "CSS",
         method: "setRuleSelector"

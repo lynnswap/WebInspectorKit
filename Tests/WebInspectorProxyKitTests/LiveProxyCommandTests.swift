@@ -570,7 +570,7 @@ func transportCommandBackendEncodesAndDecodesCSSStyleCommands() async throws {
     let updatedRule = try await setRuleSelectorTask.value
     #expect(updatedRule.selectorList.text == ".card")
     #expect(updatedRule.id?.targetScopeRawValue == nil)
-    #expect(updatedRule.id?.unscopedRawValue == "sheet\u{1F}1")
+    #expect(updatedRule.id?.position == CSS.StyleSheet.Position(styleSheetID: .init("sheet"), ordinal: 1))
 
     let setGroupingHeaderTextTask = Task {
         try await target.css.setGroupingHeaderText(ruleID, text: "@media (width > 600px)")

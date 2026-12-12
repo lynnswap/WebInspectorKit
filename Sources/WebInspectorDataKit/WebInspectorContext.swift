@@ -2733,7 +2733,7 @@ extension WebInspectorContext {
     }
 
     func setCSSProperty(
-        _ id: CSSStyleProperty.ID,
+        _ id: CSS.Property.ID,
         enabled: Bool,
         registersUndo: Bool
     ) async throws {
@@ -2742,7 +2742,7 @@ extension WebInspectorContext {
 
     func setCSSDeclarationText(
         _ text: String,
-        for id: CSSStyleProperty.ID,
+        for id: CSS.Property.ID,
         registersUndo: Bool
     ) async throws {
         try await styleEditor.setDeclarationText(text, for: id, registersUndo: registersUndo, in: self)
@@ -2750,7 +2750,7 @@ extension WebInspectorContext {
 
     func setCSSRuleSelector(
         _ selector: String,
-        for id: CSSStyleRule.ID,
+        for id: CSS.Rule.ID,
         registersUndo: Bool
     ) async throws {
         try await styleEditor.setRuleSelector(selector, for: id, registersUndo: registersUndo, in: self)
@@ -2766,7 +2766,7 @@ extension WebInspectorContext {
 
     @discardableResult
     func requestSetCSSProperty(
-        _ id: CSSStyleProperty.ID,
+        _ id: CSS.Property.ID,
         enabled: Bool,
         registersUndo: Bool
     ) -> Bool {
