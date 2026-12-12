@@ -286,9 +286,25 @@ public final class PageInspector {
 @MainActor
 public final class RuntimeInspector {
     private let attachment: WebInspectorAttachment
+    private let owner: RuntimeModelStore.ObjectOwner
 
     init(attachment: WebInspectorAttachment) {
         self.attachment = attachment
+        owner = .client
+    }
+
+    package init(consoleContext: WebInspectorContext) {
+        attachment = WebInspectorAttachment(context: consoleContext)
+        owner = .presentation(UUID())
+    }
+
+    isolated deinit {
+        discardConsoleResults()
+    }
+
+    package func discardConsoleResults() {
+        guard case .presentation = owner else { return }
+        context.releaseRuntimeObjects(ownedBy: owner)
     }
 
     private var context: WebInspectorContext {
@@ -319,7 +335,14 @@ public final class RuntimeInspector {
         _ expression: String,
         in runtimeContext: RuntimeContext? = nil
     ) async throws -> RuntimeEvaluation {
-        try await context.evaluate(expression, in: runtimeContext)
+        try await evaluate(expression, target: context.evaluationTarget(in: runtimeContext)).result
+    }
+
+    package func evaluate(
+        _ expression: String,
+        target: WebInspectorContext.EvaluationTarget
+    ) async throws -> (result: RuntimeEvaluation, receivedSequence: UInt64) {
+        try await context.evaluate(expression, target: target, owner: owner)
     }
 
     /// Requests the own properties of a remote object.

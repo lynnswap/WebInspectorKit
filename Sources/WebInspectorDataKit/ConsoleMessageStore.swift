@@ -2,6 +2,13 @@ import Foundation
 import Observation
 import WebInspectorProxyKit
 
+/// Delivers changes before a Runtime reply can append to the same transcript.
+@MainActor
+package protocol ConsoleTranscriptObserver: AnyObject {
+    func consoleMessagesDidChange(_ change: WebInspectorCollectionChange<ConsoleMessage>)
+    func consoleDidClearEvaluations(for targetID: WebInspectorTarget.ID)
+}
+
 /// The Console messages of one `WebInspectorContext`, in arrival order.
 ///
 /// Message parameters are remote objects registered in `RuntimeModelStore`
@@ -27,7 +34,12 @@ final class ConsoleMessageStore {
         self.runtime = runtime
     }
 
+    @ObservationIgnored let transcriptObservers = NSHashTable<AnyObject>.weakObjects()
+
     private func publish(_ change: WebInspectorCollectionChange<ConsoleMessage>) {
+        for case let observer as any ConsoleTranscriptObserver in transcriptObservers.allObjects {
+            observer.consoleMessagesDidChange(change)
+        }
         changeRelay.yield(change)
         changeMirror?.yield(change)
     }
@@ -47,7 +59,8 @@ final class ConsoleMessageStore {
         _ event: Console.Event,
         targetID: WebInspectorTarget.ID?,
         page: WebInspectorTarget?,
-        pageGeneration: Int
+        pageGeneration: Int,
+        receivedSequence: UInt64
     ) {
         switch event {
         case let .messageAdded(message):
@@ -55,7 +68,8 @@ final class ConsoleMessageStore {
                 message,
                 targetID: targetID,
                 page: page,
-                pageGeneration: pageGeneration
+                pageGeneration: pageGeneration,
+                receivedSequence: receivedSequence
             )
         case let .messageRepeatCountUpdated(count, timestamp):
             let repeatedMessageID: ConsoleMessage.ID?
@@ -77,6 +91,12 @@ final class ConsoleMessageStore {
             // WebKit releases its "console" Runtime object group before
             // emitting this event. DataKit owns only the local registrations.
             clear(targetID: targetID)
+            if let targetID {
+                let authority = RuntimeModelStore.authorityTargetID(for: targetID, page: page)
+                for case let observer as any ConsoleTranscriptObserver in transcriptObservers.allObjects {
+                    observer.consoleDidClearEvaluations(for: authority)
+                }
+            }
         case .unknown:
             break
         }
@@ -121,7 +141,8 @@ final class ConsoleMessageStore {
         _ payload: Console.Message,
         targetID: WebInspectorTarget.ID?,
         page: WebInspectorTarget?,
-        pageGeneration: Int
+        pageGeneration: Int,
+        receivedSequence: UInt64
     ) {
         let id = ConsoleMessage.ID(nextMessageOrdinal)
         nextMessageOrdinal += 1
@@ -144,7 +165,8 @@ final class ConsoleMessageStore {
             id: id,
             message: payload,
             parameters: parameters,
-            targetID: targetID
+            targetID: targetID,
+            receivedSequence: receivedSequence
         )
         messagesByID[id] = message
         messages.append(message)

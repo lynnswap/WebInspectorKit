@@ -9,7 +9,33 @@ final class ConsoleOutputView: UIScrollView, UIContextMenuInteractionDelegate {
     let textLayout = WebInspectorTextLayout()
     private lazy var viewport = WebInspectorTextViewport(textLayout: textLayout, textInsets: Self.padding)
     private let emptyLabel = UILabel()
-    private var lines: [ConsoleMessage] = []
+
+    @MainActor
+    struct Line {
+        let message: ConsoleMessage?
+        let text: String
+        let level: String
+        let value: RuntimeObject?
+        let runtime: RuntimeInspector?
+
+        init(_ message: ConsoleMessage) {
+            self.message = message
+            text = message.textWithArguments
+            level = message.level.rawValue
+            value = nil
+            runtime = nil
+        }
+
+        init(text: String, level: String, value: RuntimeObject? = nil, runtime: RuntimeInspector? = nil) {
+            message = nil
+            self.text = text
+            self.level = level
+            self.value = value
+            self.runtime = runtime
+        }
+    }
+
+    private var lines: [Line] = []
     private var updatedLines = IndexSet()
     // One end offset per message. Filtered messages occupy an empty range.
     private var ends: [Int] = []
@@ -48,22 +74,42 @@ final class ConsoleOutputView: UIScrollView, UIContextMenuInteractionDelegate {
         nil
     }
 
+    func append(_ line: Line, reveal: Bool = false, afterEvent boundary: UInt64? = nil) {
+        // More messages can arrive while the evaluation task resumes after its reply.
+        var index = lines.endIndex
+        if let boundary {
+            while index > 0, let message = lines[index - 1].message, message.receivedSequence > boundary {
+                index -= 1
+            }
+        }
+        lines.insert(line, at: index)
+        if reveal { revealTailOnLayout = true }
+        invalidateOutput(from: index)
+    }
+
+    func removeEvaluations(from runtime: RuntimeInspector) {
+        guard let index = lines.firstIndex(where: { $0.runtime === runtime }) else { return }
+        lines.removeAll { $0.runtime === runtime }
+        if lines.isEmpty { revealTailOnLayout = true }
+        invalidateOutput(from: index)
+    }
+
     func apply(_ change: WebInspectorCollectionChange<ConsoleMessage>) {
         switch change {
         case .inserted(let inserted):
-            lines.append(contentsOf: inserted)
+            lines.append(contentsOf: inserted.map { Line($0) })
             setNeedsLayout()
         case .updated(let updated):
             for message in updated {
-                if let index = lines.lastIndex(where: { $0.id == message.id }), index < ends.count {
+                if let index = lines.lastIndex(where: { $0.message?.id == message.id }), index < ends.count {
                     updatedLines.insert(index)
                 }
             }
             setNeedsLayout()
         case .removed(let removed):
             let ids = Set(removed.map(\.id))
-            guard let index = lines.firstIndex(where: { ids.contains($0.id) }) else { return }
-            lines.removeAll { ids.contains($0.id) }
+            guard let index = lines.firstIndex(where: { $0.message.map { ids.contains($0.id) } == true }) else { return }
+            lines.removeAll { $0.message.map { ids.contains($0.id) } == true }
             if lines.isEmpty { revealTailOnLayout = true }
             invalidateOutput(from: index)
         case .removedAll:
@@ -87,22 +133,24 @@ final class ConsoleOutputView: UIScrollView, UIContextMenuInteractionDelegate {
         let labelFont = metrics.scaledFont(for: .monospacedSystemFont(ofSize: 11, weight: .semibold), compatibleWith: traitCollection)
         let paragraph = NSMutableParagraphStyle()
         paragraph.paragraphSpacing = 6
-        func append(_ message: ConsoleMessage, to replacement: NSMutableAttributedString) {
-            let text = message.textWithArguments
-            let level = message.level.rawValue
-            let location = message.url.flatMap { url -> String? in
-                guard !url.isEmpty else { return nil }
+        func append(_ line: Line, to replacement: NSMutableAttributedString) {
+            let text = line.text
+            let level = line.level
+            let location = line.message.flatMap { message -> String? in
+                guard let url = message.url, !url.isEmpty else { return nil }
                 return url + (message.line.map { ":\($0)" } ?? "") + (message.column.map { ":\($0)" } ?? "")
             }
-            if filter.isEmpty || text.localizedCaseInsensitiveContains(filter)
+            if line.message == nil || filter.isEmpty || text.localizedCaseInsensitiveContains(filter)
                 || level.localizedCaseInsensitiveContains(filter) || location?.localizedCaseInsensitiveContains(filter) == true {
                 let color: UIColor = switch level {
                 case "error": .systemRed
                 case "warning": .systemOrange
-                case "info": .systemBlue
+                case "info", "›": .systemBlue
+                case "‹": .systemGreen
                 default: .secondaryLabel
                 }
-                let count = message.repeatCount > 1 ? " ×\(message.repeatCount)" : ""
+                let repeats = line.message?.repeatCount ?? 1
+                let count = repeats > 1 ? " ×\(repeats)" : ""
                 replacement.append(NSAttributedString(
                     string: "\(level.uppercased())\(count)  ",
                     attributes: [.font: labelFont, .foregroundColor: color]
@@ -196,7 +244,7 @@ final class ConsoleOutputView: UIScrollView, UIContextMenuInteractionDelegate {
         updateSize()
     }
 
-    private func line(at point: CGPoint) -> ConsoleMessage? {
+    private func line(at point: CGPoint) -> Line? {
         guard let fragment = textLayout.layoutManager.textLayoutFragment(for: point),
               fragment.layoutFragmentFrame.minY <= point.y, point.y < fragment.layoutFragmentFrame.maxY else {
             return nil
@@ -225,7 +273,7 @@ final class ConsoleOutputView: UIScrollView, UIContextMenuInteractionDelegate {
                 UIAction(
                     title: String(localized: "Copy", bundle: WebInspectorUILocalization.bundle),
                     image: UIImage(systemName: "doc.on.doc")
-                ) { _ in UIPasteboard.general.string = line.textWithArguments }
+                ) { _ in UIPasteboard.general.string = line.text }
             ])
         })
     }

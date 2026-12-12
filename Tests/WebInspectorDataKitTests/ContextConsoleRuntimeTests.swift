@@ -560,6 +560,35 @@ func evaluateRegistersRuntimeObjectInSelectedContext() async throws {
 
 @MainActor
 @Test
+func consoleReleasesOnlyItsOwnRuntimeHandles() async throws {
+    let runtime = try await WebInspectorProxyTestRuntime.start()
+    let (_, context) = try await startContext(runtime: runtime)
+    let console = RuntimeInspector(consoleContext: context)
+    let shared = Runtime.RemoteObject.ID("shared")
+    let temporary = Runtime.RemoteObject.ID("temporary")
+    for id in [shared, shared, temporary] {
+        await runtime.backend.enqueue(
+            Runtime.EvaluationResult(object: .init(id: id, kind: .object)),
+            for: "Runtime", method: "evaluate"
+        )
+    }
+    let client = try await context.runtime.evaluate("window").object
+    let other = try await console.evaluate("window").object
+    let result = try await console.evaluate("({})").object
+    try #require(client === other)
+    await runtime.backend.enqueue((), for: "Runtime", method: "releaseObject")
+
+    console.discardConsoleResults()
+
+    #expect(!result.canRequestProperties)
+    #expect(client.canRequestProperties)
+    let commands = await runtime.backend.waitForRecordedCommands(domain: "Runtime", method: "releaseObject", count: 1)
+    let payload = try #require(commands.first?.payload.cast(as: Runtime.ReleaseObjectPayload.self))
+    #expect(payload.id == temporary)
+}
+
+@MainActor
+@Test
 func runtimeObjectPropertiesAndCollectionEntriesUseRuntimeCommands() async throws {
     let runtime = try await WebInspectorProxyTestRuntime.start()
     let (_, context) = try await startContext(runtime: runtime)

@@ -1313,14 +1313,11 @@ struct ParentContainerTests {
         try #require(output.bounds.height > 0)
         #expect(output.textLayout.textStorage.string.contains("One\nTwo"))
 
-        func deliver(_ event: Console.Event, target: WebInspectorTarget.ID?) async throws {
-            let delivered = ReplyPromise<Void>()
-            controller.didApplyChangeForTesting = { delivered.fulfill(.success(())) }
+        func deliver(_ event: Console.Event, target: WebInspectorTarget.ID?) {
             context.apply(event, targetID: target)
-            try await waitForUITestSignal(delivered)
             output.layoutIfNeeded()
         }
-        try await deliver(.messageAdded(.init(
+        deliver(.messageAdded(.init(
             source: .init(rawValue: "console-api"), level: .init(rawValue: "log"), text: "Three",
             url: "", line: 0, column: 0,
             parameters: [
@@ -1329,7 +1326,7 @@ struct ParentContainerTests {
                 .init(id: nil, kind: .number, value: .number(0.30000000000000004))
             ]
         )), target: second)
-        try await deliver(.messageRepeatCountUpdated(count: 3, timestamp: 2), target: first)
+        deliver(.messageRepeatCountUpdated(count: 3, timestamp: 2), target: first)
         #expect(output.textLayout.textStorage.string == "WARNING ×3  One\nTwo\nLOG  Three 42 0.30000000000000004\n")
         output.filter = "two"
         output.layoutIfNeeded()
@@ -1341,16 +1338,151 @@ struct ParentContainerTests {
         window.rootViewController = regular
         window.layoutIfNeeded()
         #expect(output.filter == "two")
-        try await deliver(.messagesCleared(reason: .init(rawValue: "console-api")), target: first)
+        deliver(.messagesCleared(reason: .init(rawValue: "console-api")), target: first)
         #expect(output.textLayout.textStorage.length == 0)
         output.filter = "42"
         output.layoutIfNeeded()
         #expect(output.textLayout.textStorage.string == "LOG  Three 42 0.30000000000000004\n")
-        try await deliver(.messagesCleared(reason: .init(rawValue: "console-api")), target: nil)
+        deliver(.messagesCleared(reason: .init(rawValue: "console-api")), target: nil)
         #expect(output.textLayout.textStorage.length == 0)
     }
 
     #endif
+
+    @Test
+    func consoleRunsCommandsAndPreservesTheNextDraft() async throws {
+        let fixture = try await makeLiveSession()
+        let controller = ConsoleViewController(context: fixture.context)
+        let window = showInWindow(controller)
+        defer { window.isHidden = true }
+        let prompt = controller.prompt
+        let output = controller.output
+        let editor = prompt.editor
+        let height = prompt.bounds.height
+        if #available(iOS 26.0, *) {
+            #expect(controller.navigationItem.preferredSearchBarPlacement == .integratedButton)
+            #expect(controller.navigationItem.rightBarButtonItem === controller.navigationItem.searchBarPlacementBarButtonItem)
+        }
+        editor.text = "const result = 6 * 7;\nresult"
+        prompt.textViewDidChange(editor)
+        window.layoutIfNeeded()
+        #expect(prompt.bounds.height > height)
+        #expect(controller.evaluationTask == nil)
+        if let search = controller.navigationItem.searchController {
+            search.searchBar.text = "warning"
+            controller.updateSearchResults(for: search)
+            #expect(output.filter == "warning")
+            controller.didDismissSearchController(search)
+            #expect(output.filter.isEmpty)
+            #expect(editor.text == "const result = 6 * 7;\nresult")
+        }
+
+        await fixture.runtime.backend.enqueue(
+            Runtime.EvaluationResult(object: .init(id: nil, kind: .number, value: .number(42))),
+            for: "Runtime", method: "evaluate"
+        )
+        prompt.runCommand()
+        editor.text = "throw 'oops'"
+        prompt.textViewDidChange(editor)
+        await controller.evaluationTask?.value
+        output.layoutIfNeeded()
+        #expect(output.textLayout.textStorage.string.contains("‹  42"))
+        #expect(editor.text == "throw 'oops'")
+
+        await fixture.runtime.backend.enqueue(
+            Runtime.EvaluationResult(object: .init(id: nil, kind: .string, value: .string("oops")), wasThrown: true),
+            for: "Runtime", method: "evaluate"
+        )
+        prompt.runCommand()
+        await controller.evaluationTask?.value
+        output.layoutIfNeeded()
+        #expect(output.textLayout.textStorage.string.contains("ERROR  \"oops\""))
+    }
+
+    @Test
+    func consoleOrdersLogEventsAndDiscardsClearedReplies() async throws {
+        let fixture = try await makeLiveSession()
+        let target = try await fixture.runtime.proxy.waitForCurrentPage()
+        let backend = fixture.runtime.backend
+        let controller = ConsoleViewController(context: fixture.context)
+        let window = showInWindow(controller)
+        defer { window.isHidden = true }
+        let output = controller.output
+        let gate = WebInspectorTestGate()
+        await backend.hold(domain: "Runtime", method: "evaluate", gate: gate)
+        await backend.enqueue(
+            Runtime.EvaluationResult(object: .init(id: nil, kind: .number, value: .number(42))),
+            for: "Runtime", method: "evaluate"
+        )
+        controller.prompt.editor.text = "console.log('first'); 42"
+        controller.prompt.runCommand()
+        fixture.context.apply(.executionContextCreated(.init(
+            id: .init("child"), name: "Child", kind: .normal
+        )), targetID: .init("child-page"))
+        let commands = await backend.waitForRecordedCommands(domain: "Runtime", method: "evaluate", count: 1)
+        let payload = try #require(commands.first?.payload.cast(as: Runtime.EvaluatePayload.self))
+        #expect(payload.context == nil)
+        fixture.context.runtime.select(nil)
+        await backend.emit(.messageAdded(.init(
+            source: .init(rawValue: "console-api"), level: .init(rawValue: "log"), text: "first"
+        )), target: target)
+        await gate.open()
+        await controller.evaluationTask?.value
+        output.layoutIfNeeded()
+        #expect(output.textLayout.textStorage.string.hasSuffix("LOG  first\n‹  42\n"))
+
+        await backend.enqueue(
+            Runtime.EvaluationResult(object: .init(id: .init("completed"), kind: .object)),
+            for: "Runtime", method: "evaluate"
+        )
+        controller.prompt.editor.text = "window"
+        controller.prompt.runCommand()
+        await controller.evaluationTask?.value
+        let pending = WebInspectorTestGate()
+        await backend.hold(domain: "Runtime", method: "evaluate", gate: pending)
+        await backend.enqueue(
+            Runtime.EvaluationResult(object: .init(id: .init("late"), kind: .object)),
+            for: "Runtime", method: "evaluate"
+        )
+        await backend.enqueue((), for: "Runtime", method: "releaseObject")
+        controller.prompt.editor.text = "({})"
+        controller.prompt.runCommand()
+        let task = try #require(controller.evaluationTask)
+        _ = await backend.waitForRecordedCommands(domain: "Runtime", method: "evaluate", count: 3)
+        await backend.enqueue((), for: "Runtime", method: "releaseObject")
+        fixture.context.apply(.messagesCleared(reason: .init(rawValue: "console-api")), targetID: target.id)
+        let completed = await backend.waitForRecordedCommands(domain: "Runtime", method: "releaseObject", count: 1)
+        #expect(completed.first?.payload.cast(as: Runtime.ReleaseObjectPayload.self)?.id == .init("completed"))
+        await pending.open()
+        await task.value
+        output.layoutIfNeeded()
+        #expect(output.textLayout.textStorage.length == 0)
+        let releases = await backend.waitForRecordedCommands(domain: "Runtime", method: "releaseObject", count: 2)
+        #expect(releases.last?.payload.cast(as: Runtime.ReleaseObjectPayload.self)?.id == .init("late"))
+
+        controller.prompt.editor.text = "window.name = 'previous'"
+        controller.prompt.runCommand()
+        fixture.context.apply(.executionContextsCleared(target: target.id), targetID: target.id)
+        await controller.evaluationTask?.value
+        let evaluations = await backend.recordedCommands().filter { $0.method == "evaluate" }
+        #expect(evaluations.count == 3)
+    }
+
+    @Test
+    func consoleInsertsAReplyBeforeLaterMessagesAlreadyOnScreen() {
+        let context = makeContext()
+        let output = ConsoleOutputView(frame: CGRect(x: 0, y: 0, width: 320, height: 180))
+        for (sequence, text) in ["first", "later"].enumerated() {
+            context.apply(.messageAdded(.init(
+                source: .init(rawValue: "console-api"), level: .init(rawValue: "log"), text: text
+            )), receivedSequence: UInt64(sequence + 1))
+        }
+        output.apply(.inserted(context.console.messages))
+        output.layoutIfNeeded()
+        output.append(.init(text: "42", level: "‹"), afterEvent: 1)
+        output.layoutIfNeeded()
+        #expect(output.textLayout.textStorage.string == "LOG  first\n‹  42\nLOG  later\n")
+    }
 
     @Test
     func consoleFiltersTheFormattedArguments() throws {
@@ -1441,6 +1573,7 @@ struct ParentContainerTests {
         #expect(output.bounds.maxY == output.contentSize.height)
         output.contentOffset.y = 100
         output.apply(.inserted(Array(messages.suffix(9))))
+        output.append(.init(text: "42", level: "‹"))
         output.layoutIfNeeded()
         #expect(output.contentOffset.y == 100)
 

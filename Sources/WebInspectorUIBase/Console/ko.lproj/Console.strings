@@ -2,3 +2,5 @@
 "console.filter" = "메시지 필터링";
 "console.empty" = "아직 메시지 없음";
 "console.empty.filter" = "일치하는 메시지 없음";
+"console.run" = "JavaScript 실행";
+"console.history" = "명령 기록";

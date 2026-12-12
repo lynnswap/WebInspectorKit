@@ -2,3 +2,5 @@
 "console.filter" = "संदेश फ़िल्टर करें";
 "console.empty" = "अभी कोई संदेश नहीं है";
 "console.empty.filter" = "कोई मेल खाता संदेश नहीं है";
+"console.run" = "JavaScript चलाएँ";
+"console.history" = "कमांड का इतिहास";

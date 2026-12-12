@@ -2,3 +2,5 @@
 "console.filter" = "Фильтр сообщений";
 "console.empty" = "Сообщений пока нет";
 "console.empty.filter" = "Нет подходящих сообщений";
+"console.run" = "Выполнить JavaScript";
+"console.history" = "История команд";

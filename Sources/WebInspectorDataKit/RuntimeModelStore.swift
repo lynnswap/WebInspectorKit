@@ -11,6 +11,7 @@ import WebInspectorProxyKit
 final class RuntimeModelStore {
     enum ObjectOwner: Hashable {
         case client
+        case presentation(UUID)
         case console
     }
 
@@ -334,11 +335,17 @@ final class RuntimeModelStore {
     }
 
     /// Drops `owner` from every object and removes objects left without one.
-    func unregisterObjects(owner: ObjectOwner) {
+    @discardableResult
+    func unregisterObjects(owner: ObjectOwner) -> [RuntimeObject] {
         let objects = registrations.values.compactMap { $0.owners.contains(owner) ? $0.object : nil }
+        var removed: [RuntimeObject] = []
         for object in objects {
             unregisterObject(object, owner: owner)
+            if !isRegistered(object) {
+                removed.append(object)
+            }
         }
+        return removed
     }
 
     func unregisterObject(_ object: RuntimeObject, owner: ObjectOwner) {

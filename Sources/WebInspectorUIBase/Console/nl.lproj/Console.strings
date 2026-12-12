@@ -2,3 +2,5 @@
 "console.filter" = "Berichten filteren";
 "console.empty" = "Nog geen berichten";
 "console.empty.filter" = "Geen overeenkomende berichten";
+"console.run" = "JavaScript uitvoeren";
+"console.history" = "Opdrachtgeschiedenis";
