@@ -1858,6 +1858,32 @@ func memoryCacheEventCreatesFinishedCachedRequestFromResponse() async throws {
 
 @MainActor
 @Test
+func memoryCacheUsesReportedURLForRequestBodyHints() throws {
+    let request = NetworkRequest(
+        request: Network.Request(
+            id: .init("cached"),
+            url: "https://example.com/data",
+            method: "POST",
+            postData: "{}"
+        ),
+        initiator: nil,
+        resourceType: .fetch,
+        timestamp: 1
+    )
+    #expect(request.requestBody?.sourceSyntaxKind == .plainText)
+
+    request.applyMemoryCache(
+        response: Network.Response(url: "https://example.com/data.json"),
+        initiator: Network.Initiator(kind: "other"),
+        resourceType: .fetch,
+        timestamp: 2
+    )
+    #expect(request.url == "https://example.com/data.json")
+    #expect(request.requestBody?.sourceSyntaxKind == .json)
+}
+
+@MainActor
+@Test
 func memoryCacheSecurityReplacesExistingResponseSummary() throws {
     let requestID = Network.Request.ID("memory-cache-security-replacement")
     let request = NetworkRequest(

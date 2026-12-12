@@ -89,16 +89,16 @@ public enum Network {
         }
 
         /// The backend identity for the request.
-        public let id: ID
+        public package(set) var id: ID
 
         /// The request URL.
-        public let url: String
+        public package(set) var url: String
 
         /// The HTTP method.
         public let method: String
 
         /// Request headers keyed by header name.
-        public let headers: [String: String]
+        public package(set) var headers: [String: String]
 
         /// The request body text, if WebKit included it.
         public let postData: String?
@@ -127,15 +127,17 @@ public enum Network {
             integrity: String? = nil,
             backendResourceIdentifier: BackendResourceID? = nil
         ) {
-            self.id = id
-            self.url = url
-            self.method = method
-            self.headers = headers
-            self.postData = postData
-            self.referrerPolicy = referrerPolicy
-            self.integrity = integrity
-            self.backendResourceIdentifier = backendResourceIdentifier
-            origin = nil
+            self.init(
+                id: id,
+                url: url,
+                method: method,
+                headers: headers,
+                postData: postData,
+                referrerPolicy: referrerPolicy,
+                integrity: integrity,
+                backendResourceIdentifier: backendResourceIdentifier,
+                origin: nil
+            )
         }
 
         package init(

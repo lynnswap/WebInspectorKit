@@ -1282,10 +1282,10 @@ public final class NetworkRequest: WebInspectorModel {
     public nonisolated let id: ID
 
     /// The request URL.
-    public private(set) var url: String
+    public var url: String { currentRequest.url }
 
     /// The HTTP method.
-    public private(set) var method: String
+    public var method: String { currentRequest.method }
 
     /// The resource type reported by WebKit.
     public private(set) var resourceType: Network.ResourceType?
@@ -1327,7 +1327,7 @@ public final class NetworkRequest: WebInspectorModel {
     public private(set) var sourceMapURL: String?
 
     /// Request headers keyed by header name.
-    public private(set) var requestHeaders: [String: String]
+    public var requestHeaders: [String: String] { currentRequest.headers }
 
     /// The most authoritative protocol source for ``requestHeaders``.
     package private(set) var requestHeaderSource: NetworkRequestHeaderSource
@@ -1375,7 +1375,7 @@ public final class NetworkRequest: WebInspectorModel {
     /// Response body state. Its identity is stable for this request model.
     public let responseBody: NetworkBody
 
-    @ObservationIgnored private var currentRequest: Network.Request
+    private var currentRequest: Network.Request
     @ObservationIgnored private var allowsMultipartContinuation: Bool
     enum ResourceContentLocation: Equatable {
         case frame(FrameID)
@@ -1420,8 +1420,6 @@ public final class NetworkRequest: WebInspectorModel {
         requestHeaderSource: NetworkRequestHeaderSource = .requestWillBeSent
     ) {
         id = ID(request.id)
-        url = request.url
-        method = request.method
         self.initiator = initiator
         self.navigationVisit = navigationVisit
         lifecycleRevision = 0
@@ -1435,7 +1433,6 @@ public final class NetworkRequest: WebInspectorModel {
         mimeType = nil
         responseSource = nil
         sourceMapURL = nil
-        requestHeaders = request.headers
         self.requestHeaderSource = requestHeaderSource
         responseHeaders = [:]
         requestSentTimestamp = timestamp
@@ -1470,13 +1467,7 @@ public final class NetworkRequest: WebInspectorModel {
     }
 
     func bindResourceTreeRequest(to proxyID: Network.Request.ID) {
-        currentRequest = Network.Request(
-            id: proxyID,
-            url: currentRequest.url,
-            method: currentRequest.method,
-            headers: currentRequest.headers,
-            origin: currentRequest.origin
-        )
+        currentRequest.id = proxyID
         resourceContentLocation = nil
     }
 
@@ -1670,20 +1661,12 @@ public final class NetworkRequest: WebInspectorModel {
         requestHeaderSource: NetworkRequestHeaderSource
     ) {
         lifecycleRevision += 1
-        currentRequest = request
-        url = request.url
-        method = request.method
+        replaceRequest(request, headerSource: requestHeaderSource)
         self.initiator = initiator
         self.navigationVisit = navigationVisit
         self.resourceType = resourceType
         logicalStartTimestamp = timestamp
         self.chronologySequence = chronologySequence
-        requestBody = NetworkBody.makeRequestBody(for: request)
-        updateRequestHeaders(
-            request.headers,
-            source: requestHeaderSource,
-            resetsPrecedence: true
-        )
         status = nil
         statusText = nil
         responseURL = nil
@@ -1718,18 +1701,10 @@ public final class NetworkRequest: WebInspectorModel {
             response: redirectResponse,
             timestamp: timestamp
         ))
-        currentRequest = request
-        url = request.url
-        method = request.method
+        replaceRequest(request, headerSource: .requestWillBeSent)
         let resolvedResourceType = resourceType ?? self.resourceType
         self.resourceType = resolvedResourceType
         webSocket = resolvedResourceType == .webSocket ? webSocket ?? WebSocketState() : nil
-        requestBody = NetworkBody.makeRequestBody(for: request)
-        updateRequestHeaders(
-            request.headers,
-            source: .requestWillBeSent,
-            resetsPrecedence: true
-        )
         status = nil
         statusText = nil
         responseURL = nil
@@ -1828,7 +1803,7 @@ public final class NetworkRequest: WebInspectorModel {
     ) {
         self.initiator = self.initiator ?? initiator
         if let url = response.url {
-            self.url = url
+            currentRequest.url = url
         }
         // The cached-resource payload carries the protocol-authoritative type;
         // keep any previously decoded type when the event omits it.
@@ -1844,11 +1819,8 @@ public final class NetworkRequest: WebInspectorModel {
         sourceMapURL = nil
         responseHeaders = response.headers
         if let requestHeaders = response.requestHeaders {
-            updateRequestHeaders(
-                requestHeaders,
-                source: .response,
-                resetsPrecedence: true
-            )
+            currentRequest.headers = requestHeaders
+            requestHeaderSource = .response
         }
         requestSentTimestamp = timestamp
         responseReceivedTimestamp = timestamp
@@ -1883,8 +1855,8 @@ public final class NetworkRequest: WebInspectorModel {
             )
             return
         }
-        self.url = url
-        currentRequest = requestWithURL(url)
+        currentRequest.url = url
+        refreshRequestBodyHints()
         resourceType = .webSocket
         allowsMultipartContinuation = false
         _ = ensureWebSocketState()
@@ -1896,21 +1868,16 @@ public final class NetworkRequest: WebInspectorModel {
         timestamp: Double?,
         chronologySequence: UInt64
     ) -> Bool {
-        let request = requestPreservingCurrentURLIfNeeded(request)
+        var request = request
+        if request.url.isEmpty {
+            request.url = url
+        }
         guard ensureWebSocketState().applyHandshakeRequest(request) else {
             return false
         }
         recordWebSocketLogicalStartIfNeeded(timestamp, chronologySequence: chronologySequence)
-        currentRequest = request
-        url = request.url
-        method = request.method
+        replaceRequest(request, headerSource: .requestWillBeSent)
         resourceType = .webSocket
-        requestBody = NetworkBody.makeRequestBody(for: request)
-        updateRequestHeaders(
-            request.headers,
-            source: .requestWillBeSent,
-            resetsPrecedence: true
-        )
         responseBody.resetForResponse(fallbackURL: currentRequest.url)
         allowsMultipartContinuation = false
         status = nil
@@ -2004,37 +1971,6 @@ public final class NetworkRequest: WebInspectorModel {
         self.chronologySequence = chronologySequence
     }
 
-    private func requestPreservingCurrentURLIfNeeded(_ request: Network.Request) -> Network.Request {
-        guard request.url.isEmpty, currentRequest.url.isEmpty == false else {
-            return request
-        }
-        return Network.Request(
-            id: request.id,
-            url: currentRequest.url,
-            method: request.method,
-            headers: request.headers,
-            postData: request.postData,
-            referrerPolicy: request.referrerPolicy,
-            integrity: request.integrity,
-            backendResourceIdentifier: request.backendResourceIdentifier,
-            origin: request.origin
-        )
-    }
-
-    private func requestWithURL(_ url: String) -> Network.Request {
-        Network.Request(
-            id: currentRequest.id,
-            url: url,
-            method: currentRequest.method,
-            headers: currentRequest.headers,
-            postData: currentRequest.postData,
-            referrerPolicy: currentRequest.referrerPolicy,
-            integrity: currentRequest.integrity,
-            backendResourceIdentifier: currentRequest.backendResourceIdentifier,
-            origin: currentRequest.origin
-        )
-    }
-
     private func ensureWebSocketState() -> WebSocketState {
         if let webSocket {
             return webSocket
@@ -2044,31 +1980,17 @@ public final class NetworkRequest: WebInspectorModel {
         return webSocket
     }
 
-    private func requestWithHeaders(_ headers: [String: String]) -> Network.Request {
-        Network.Request(
-            id: currentRequest.id,
-            url: currentRequest.url,
-            method: currentRequest.method,
-            headers: headers,
-            postData: currentRequest.postData,
-            referrerPolicy: currentRequest.referrerPolicy,
-            integrity: currentRequest.integrity,
-            backendResourceIdentifier: currentRequest.backendResourceIdentifier,
-            origin: currentRequest.origin
-        )
+    private func replaceRequest(_ request: Network.Request, headerSource: NetworkRequestHeaderSource) {
+        currentRequest = request
+        requestHeaderSource = headerSource
+        requestBody = NetworkBody.makeRequestBody(for: request)
     }
 
-    private func updateRequestHeaders(
-        _ headers: [String: String],
-        source: NetworkRequestHeaderSource,
-        resetsPrecedence: Bool = false
-    ) {
-        guard resetsPrecedence
-            || Self.requestHeaderPrecedence(source) >= Self.requestHeaderPrecedence(requestHeaderSource) else {
+    private func updateRequestHeaders(_ headers: [String: String], source: NetworkRequestHeaderSource) {
+        guard Self.requestHeaderPrecedence(source) >= Self.requestHeaderPrecedence(requestHeaderSource) else {
             return
         }
-        requestHeaders = headers
-        currentRequest = requestWithHeaders(headers)
+        currentRequest.headers = headers
         requestHeaderSource = source
         refreshRequestBodyHints()
     }
@@ -2087,10 +2009,7 @@ public final class NetworkRequest: WebInspectorModel {
     }
 
     private func refreshRequestBodyHints() {
-        guard let requestBody else {
-            self.requestBody = NetworkBody.makeRequestBody(for: currentRequest)
-            return
-        }
+        guard let requestBody else { return }
         let hints = NetworkBody.bodyHints(
             mimeType: nil,
             headers: currentRequest.headers,
