@@ -83,6 +83,10 @@ public final class ConsoleMessage: WebInspectorModel {
         } else if message.type?.rawValue == "timing" {
             // Timers carry the elapsed time separately from the arguments passed to timeLog.
             textWithArguments = ([message.text] + arguments.map(\.consoleText)).joined(separator: " ")
+        } else if message.source.rawValue != "console-api" {
+            let details = arguments.map(\.consoleText)
+            let prefix = message.text.isEmpty || details.first == message.text ? [] : [message.text]
+            textWithArguments = (prefix + details).joined(separator: " ")
         } else if arguments.first?.kind == .string, arguments.count > 1 {
             textWithArguments = Self.format(arguments)
         } else {
@@ -103,7 +107,7 @@ public final class ConsoleMessage: WebInspectorModel {
     private static let numericConversions = JSContext()?.globalObject
 
     private static func format(_ arguments: [Runtime.RemoteObject]) -> String {
-        let format = arguments[0].consoleText
+        let format = arguments[0].consoleText.unicodeScalars
         var remaining = arguments.dropFirst()
         var result = ""
         var index = format.startIndex
@@ -111,7 +115,7 @@ public final class ConsoleMessage: WebInspectorModel {
             let character = format[index]
             format.formIndex(after: &index)
             guard character == "%", index < format.endIndex else {
-                result.append(character)
+                result.unicodeScalars.append(character)
                 continue
             }
             let token = format[index]

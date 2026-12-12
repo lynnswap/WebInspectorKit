@@ -1375,6 +1375,12 @@ struct ParentContainerTests {
         output.apply(.inserted(context.console.messages))
         output.layoutIfNeeded()
         #expect(output.textLayout.textStorage.string == "LOG  Loaded 3 items (75%) 0 -16 NaN 1e-7 done\n")
+        context.apply(.messageAdded(.init(
+            source: .init(rawValue: "javascript"), level: .init(rawValue: "error"),
+            text: "Unhandled Promise Rejection",
+            parameters: [.init(id: nil, kind: .error, description: "Error: failed")]
+        )))
+        #expect(context.console.messages.last?.textWithArguments == "Unhandled Promise Rejection Error: failed")
     }
 
     @Test
