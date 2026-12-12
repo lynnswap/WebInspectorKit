@@ -4,13 +4,11 @@ import WebInspectorUIBase
 #if canImport(UIKit)
 import ObservationBridge
 import SwiftUI
-import SyntaxEditorUI
 import UIHostingMenu
 
 struct NetworkPreviewPreparation: PreviewModifier {
     static func makeSharedContext() async throws {
         try await PortableObservationTracking.prepare()
-        try await SyntaxEditorModel.prepare()
         try await UIHostingMenuRuntime.prepare()
     }
 

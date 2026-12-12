@@ -57,7 +57,7 @@ let package = Package(
         ),
         .package(
             url: "https://github.com/lynnswap/SyntaxEditorUI.git",
-            exact: "0.19.8"
+            exact: "0.20.0"
         ),
         .package(
             url: "https://github.com/lynnswap/ABIBridge.git",
@@ -172,8 +172,7 @@ let package = Package(
                 "WebInspectorUIDOM",
                 "WebInspectorUINetwork",
                 .product(name: "ObservationBridge", package: "ObservationBridge"),
-                .product(name: "UIHostingMenu", package: "UIHostingMenu", condition: .when(platforms: [.iOS])),
-                .product(name: "SyntaxEditorUI", package: "SyntaxEditorUI", condition: .when(platforms: [.iOS]))
+                .product(name: "UIHostingMenu", package: "UIHostingMenu", condition: .when(platforms: [.iOS]))
             ],
             exclude: [
                 "README.md"
@@ -235,8 +234,7 @@ let package = Package(
                 "WebInspectorUINetwork",
                 "WebInspectorKit",
                 "WebInspectorTestSupport",
-                .product(name: "WebKitTestWorkarounds", package: "WebKitTestWorkarounds"),
-                .product(name: "SyntaxEditorUI", package: "SyntaxEditorUI", condition: .when(platforms: [.iOS]))
+                .product(name: "WebKitTestWorkarounds", package: "WebKitTestWorkarounds")
             ],
             path: "Tests/WebInspectorUITests",
             swiftSettings: strictSwiftSettings

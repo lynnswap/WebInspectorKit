@@ -2,7 +2,6 @@
 import Observation
 import ObservationBridge
 import OSLog
-import SyntaxEditorUI
 import UIHostingMenu
 import UIKit
 import WebKit
@@ -23,14 +22,13 @@ private let webInspectorSessionLifecycleLogger = Logger(
 @MainActor
 @Observable
 final class WebInspectorSession {
-    /// Warms up observation, hosted menus, and syntax previews.
+    /// Warms up observation and hosted menus.
     ///
     /// The inspector UI works before this finishes: the dependencies prepare
     /// on first use, and hosted menus are empty until they are ready. Repeated
     /// and concurrent calls share each dependency's preparation.
     static func prepare() async throws {
         try await PortableObservationTracking.prepare()
-        try await SyntaxEditorModel.prepare()
         try await UIHostingMenuRuntime.prepare()
     }
 
