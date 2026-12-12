@@ -1,4 +1,5 @@
 import Foundation
+import JavaScriptCore
 import Observation
 import WebInspectorProxyKit
 
@@ -98,6 +99,9 @@ public final class ConsoleMessage: WebInspectorModel {
         self.targetID = targetID
     }
 
+    // Use the built-in numeric conversions in an isolated context. Page values are only data.
+    private static let numericConversions = JSContext()?.globalObject
+
     private static func format(_ arguments: [Runtime.RemoteObject]) -> String {
         let format = arguments[0].consoleText
         var remaining = arguments.dropFirst()
@@ -117,10 +121,16 @@ public final class ConsoleMessage: WebInspectorModel {
                 switch token {
                 case "s", "o", "O":
                     result += argument.consoleText
-                case "d", "i":
-                    result += argument.numericText(integer: true)
-                case "f":
-                    result += argument.numericText(integer: false)
+                case "d", "i", "f":
+                    let value: Any
+                    if case let .number(number) = argument.value {
+                        value = number
+                    } else {
+                        value = argument.consoleText
+                    }
+                    let method = token == "f" ? "parseFloat" : "parseInt"
+                    let converted = numericConversions?.invokeMethod(method, withArguments: [value])
+                    result += converted?.toString() ?? argument.consoleText
                 case "c":
                     // CSS is consumed but does not style native inspector output.
                     break
@@ -148,39 +158,6 @@ public final class ConsoleMessage: WebInspectorModel {
 }
 
 private extension Runtime.RemoteObject {
-    func numericText(integer: Bool) -> String {
-        if case let .number(number) = value {
-            // JavaScript uses fixed notation in this range even when Swift prints an exponent.
-            if number == 0 { return "0" }
-            if !integer { return Runtime.JSONValue.numberText(number) }
-            if abs(number) >= 1e-6 && abs(number) < 1e21 {
-                let truncated = number.rounded(.towardZero)
-                return truncated == 0 ? "0" : Runtime.JSONValue.numberText(truncated)
-            }
-        }
-        var input = consoleText.drop(while: { $0.isWhitespace || $0 == "\u{feff}" })
-        let negative = input.first == "-"
-        if negative || input.first == "+" { input = input.dropFirst() }
-        let value: Double?
-        if integer {
-            if input.hasPrefix("0x") || input.hasPrefix("0X") {
-                let digits = input.dropFirst(2).prefix(while: \.isHexDigit)
-                value = digits.isEmpty ? nil : Double("0x" + digits + "p0")
-            } else {
-                value = Double(input.prefix { $0.isASCII && $0.isNumber })
-            }
-        } else if input.hasPrefix("Infinity") {
-            value = .infinity
-        } else {
-            let scanner = Scanner(string: String(input))
-            scanner.charactersToBeSkipped = nil
-            value = scanner.scanDouble()
-        }
-        guard let value else { return "NaN" }
-        if value == 0 { return "0" }
-        return Runtime.JSONValue.numberText(negative ? -value : value)
-    }
-
     var consoleText: String {
         if case let .string(text) = value { return text }
         if let description { return description }
@@ -203,7 +180,8 @@ private extension Runtime.JSONValue {
            let decimal = Decimal(string: value, locale: Locale(identifier: "en_US_POSIX")) {
             return decimal.description
         }
-        return value.hasSuffix(".0") ? String(value.dropLast(2)) : value
+        if value.hasSuffix(".0") { return String(value.dropLast(2)) }
+        return value.replacingOccurrences(of: "e-0", with: "e-")
     }
 
     var consoleText: String {
