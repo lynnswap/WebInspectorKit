@@ -98,6 +98,9 @@ final class DOMTreeTextDocument: NSObject, NSTextContentStorageDelegate {
             from: textContentStorage.documentRange.location,
             to: textLayoutFragment.rangeInElement.endLocation
         )
+        guard startOffset != NSNotFound, endOffset != NSNotFound else {
+            return NSRange(location: 0, length: 0)
+        }
         return NSRange(location: startOffset, length: max(0, endOffset - startOffset))
     }
 
