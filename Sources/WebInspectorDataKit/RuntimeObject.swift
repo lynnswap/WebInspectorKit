@@ -135,6 +135,11 @@ public final class RuntimeObject: WebInspectorModel {
     /// A compact preview for the value, if included in the payload.
     public private(set) var preview: Runtime.ObjectPreview?
 
+    package var isInspectable: Bool {
+        if case .remote = id.storage, kind != .symbol { return true }
+        return false
+    }
+
     package var consoleDescription: String {
         if case let .string(text) = value { return String(reflecting: text) }
         if let description { return description }

@@ -671,6 +671,24 @@ func transportCommandBackendDecodesRuntimePropertiesPreviewAndCollectionEntries(
     #expect(properties[1].isPrivate == false)
     #expect(properties[1].nativeGetter == true)
 
+    let page = Task {
+        try await target.runtime.propertyDescriptors(of: objectID, range: 0..<100)
+    }
+    let request = try await waitForTargetMessage(backend, method: "Runtime.getProperties", ordinal: 1)
+    let parameters = try messageParameters(request.message)
+    #expect(parameters["fetchStart"] as? Int == 0)
+    #expect(parameters["fetchCount"] as? Int == 100)
+    await receiveTargetReply(
+        transport,
+        targetID: request.targetIdentifier,
+        messageID: try messageID(request.message),
+        result: #"{"properties":[],"internalProperties":[{"name":"[[Value]]","value":{"type":"object","objectId":"internal","subtype":"class","classPrototype":{"type":"object","objectId":"prototype"}}}]}"#
+    )
+    let internalValue = try #require(try await page.value.first)
+    #expect(internalValue.isInternal)
+    #expect(internalValue.value?.id == .init("internal"))
+    #expect(internalValue.value?.classPrototypeID == .init("prototype"))
+
     let previewTask = Task {
         try await target.runtime.preview(of: objectID)
     }
@@ -695,9 +713,12 @@ func transportCommandBackendDecodesRuntimePropertiesPreviewAndCollectionEntries(
     #expect(preview.size == 1)
 
     let entriesTask = Task {
-        try await target.runtime.collectionEntries(of: objectID)
+        try await target.runtime.collectionEntries(of: objectID, range: 100..<200)
     }
     let entriesCommand = try await waitForTargetMessage(backend, method: "Runtime.getCollectionEntries")
+    let entryParameters = try messageParameters(entriesCommand.message)
+    #expect(entryParameters["fetchStart"] as? Int == 100)
+    #expect(entryParameters["fetchCount"] as? Int == 100)
     await receiveTargetReply(
         transport,
         targetID: entriesCommand.targetIdentifier,

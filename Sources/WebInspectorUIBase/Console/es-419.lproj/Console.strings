@@ -4,3 +4,9 @@
 "console.empty.filter" = "No hay mensajes coincidentes";
 "console.run" = "Ejecutar JavaScript";
 "console.history" = "Historial de comandos";
+"console.objects" = "Objetos";
+"console.object.unavailable" = "Objeto no disponible";
+"console.object.empty" = "Sin propiedades ni entradas";
+"console.value.unavailable" = "Valor no disponible";
+"console.objects.more" = "Cargar más";
+"console.objects.preview" = "Vista previa limitada a 100 entradas";

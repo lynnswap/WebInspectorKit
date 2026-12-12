@@ -884,6 +884,11 @@ private struct ExecutionContextPayload: Decodable {
 }
 
 struct RuntimeRemoteObjectPayload: Decodable {
+    struct ClassPrototype: Decodable {
+        var objectId: String?
+    }
+
+    var classPrototype: ClassPrototype?
     var objectId: String?
     var type: String
     var subtype: String?
@@ -898,7 +903,7 @@ struct RuntimeRemoteObjectPayload: Decodable {
     }
 
     func proxyObject(targetScopeRawValue: String?) -> Runtime.RemoteObject {
-        Runtime.RemoteObject(
+        var object = Runtime.RemoteObject(
             id: objectId.map { Runtime.RemoteObject.ID($0, scopedToTargetRawValue: targetScopeRawValue) },
             kind: Runtime.Kind(rawProtocolValue: type, subtype: subtype),
             subtype: subtype.map(Runtime.Subtype.init(rawValue:)),
@@ -908,6 +913,10 @@ struct RuntimeRemoteObjectPayload: Decodable {
             size: size,
             preview: preview?.proxyPreview
         )
+        object.classPrototypeID = classPrototype?.objectId.map {
+            Runtime.RemoteObject.ID($0, scopedToTargetRawValue: targetScopeRawValue)
+        }
+        return object
     }
 }
 

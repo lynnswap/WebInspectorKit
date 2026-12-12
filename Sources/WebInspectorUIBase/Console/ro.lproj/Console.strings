@@ -4,3 +4,9 @@
 "console.empty.filter" = "Nu există mesaje corespunzătoare";
 "console.run" = "Rulați JavaScript";
 "console.history" = "Istoric comenzi";
+"console.objects" = "Obiecte";
+"console.object.unavailable" = "Obiect indisponibil";
+"console.object.empty" = "Nicio proprietate sau intrare";
+"console.value.unavailable" = "Valoare indisponibilă";
+"console.objects.more" = "Încarcă mai multe";
+"console.objects.preview" = "Previzualizare limitată la 100 de intrări";

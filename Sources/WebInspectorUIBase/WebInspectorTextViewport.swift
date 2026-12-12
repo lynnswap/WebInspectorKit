@@ -10,6 +10,7 @@ package final class WebInspectorTextViewport: UIView, @preconcurrency NSTextView
     private var staleViews: Set<WebInspectorTextFragmentView> = []
 
     package var fragmentAccessibilityLabel: ((NSTextLayoutFragment) -> String?)?
+    package var fragmentAccessibilityAction: ((NSTextLayoutFragment) -> (() -> Bool)?)?
     package var backgroundColors: ((NSTextLayoutFragment) -> [CGColor])?
     private let findDecorations = WebInspectorFindDecorations()
     package var findColors: (found: UIColor, current: UIColor)?
@@ -69,7 +70,8 @@ package final class WebInspectorTextViewport: UIView, @preconcurrency NSTextView
             view = WebInspectorTextFragmentView(fragment: fragment)
             if let label = fragmentAccessibilityLabel?(fragment), !label.isEmpty {
                 view.isAccessibilityElement = true
-                view.accessibilityTraits = .staticText
+                view.activation = fragmentAccessibilityAction?(fragment)
+                view.accessibilityTraits = view.activation == nil ? .staticText : .button
                 view.accessibilityLabel = label
             }
             fragmentViews.setObject(view, forKey: fragment)
@@ -175,6 +177,12 @@ final class WebInspectorTextFragmentView: UIView {
     struct Highlight: Equatable {
         let rects: [CGRect]
         let color: CGColor
+    }
+
+    var activation: (() -> Bool)?
+
+    override func accessibilityActivate() -> Bool {
+        activation?() ?? super.accessibilityActivate()
     }
 
     let fragment: NSTextLayoutFragment

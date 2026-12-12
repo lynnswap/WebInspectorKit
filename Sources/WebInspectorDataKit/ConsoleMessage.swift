@@ -163,7 +163,7 @@ public final class ConsoleMessage: WebInspectorModel {
     }
 }
 
-private extension Runtime.RemoteObject {
+extension Runtime.RemoteObject {
     var consoleText: String {
         if case let .string(text) = value { return text }
         if let description { return description }

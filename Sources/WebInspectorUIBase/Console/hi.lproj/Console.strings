@@ -4,3 +4,9 @@
 "console.empty.filter" = "कोई मेल खाता संदेश नहीं है";
 "console.run" = "JavaScript चलाएँ";
 "console.history" = "कमांड का इतिहास";
+"console.objects" = "ऑब्जेक्ट";
+"console.object.unavailable" = "ऑब्जेक्ट उपलब्ध नहीं है";
+"console.object.empty" = "कोई प्रॉपर्टी या एंट्री नहीं है";
+"console.value.unavailable" = "मान उपलब्ध नहीं है";
+"console.objects.more" = "और लोड करें";
+"console.objects.preview" = "प्रीव्यू में अधिकतम 100 एंट्री दिखाई जाती हैं";

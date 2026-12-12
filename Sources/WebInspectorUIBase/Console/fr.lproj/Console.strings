@@ -4,3 +4,9 @@
 "console.empty.filter" = "Aucun message correspondant";
 "console.run" = "Exécuter JavaScript";
 "console.history" = "Historique des commandes";
+"console.objects" = "Objets";
+"console.object.unavailable" = "Objet indisponible";
+"console.object.empty" = "Aucune propriété ni entrée";
+"console.value.unavailable" = "Valeur indisponible";
+"console.objects.more" = "Charger plus";
+"console.objects.preview" = "Aperçu limité à 100 entrées";

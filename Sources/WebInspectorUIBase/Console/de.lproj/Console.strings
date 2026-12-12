@@ -4,3 +4,9 @@
 "console.empty.filter" = "Keine passenden Nachrichten";
 "console.run" = "JavaScript ausführen";
 "console.history" = "Befehlsverlauf";
+"console.objects" = "Objekte";
+"console.object.unavailable" = "Objekt nicht verfügbar";
+"console.object.empty" = "Keine Eigenschaften oder Einträge";
+"console.value.unavailable" = "Wert nicht verfügbar";
+"console.objects.more" = "Mehr laden";
+"console.objects.preview" = "Vorschau auf 100 Einträge begrenzt";

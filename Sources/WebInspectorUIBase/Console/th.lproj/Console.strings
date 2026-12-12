@@ -4,3 +4,9 @@
 "console.empty.filter" = "ไม่มีข้อความที่ตรงกัน";
 "console.run" = "เรียกใช้ JavaScript";
 "console.history" = "ประวัติคำสั่ง";
+"console.objects" = "วัตถุ";
+"console.object.unavailable" = "วัตถุไม่พร้อมใช้งาน";
+"console.object.empty" = "ไม่มีคุณสมบัติหรือรายการ";
+"console.value.unavailable" = "ค่าไม่พร้อมใช้งาน";
+"console.objects.more" = "โหลดเพิ่มเติม";
+"console.objects.preview" = "ดูตัวอย่างได้สูงสุด 100 รายการ";

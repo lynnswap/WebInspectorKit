@@ -40,7 +40,16 @@ public enum Runtime {
             of object: RemoteObject.ID,
             ownProperties: Bool = true
         ) async throws -> [PropertyDescriptor] {
-            try await context.dispatch(GetPropertiesPayload(object: object, ownProperties: ownProperties))
+            try await propertyDescriptors(of: object, ownProperties: ownProperties, range: nil).filter { !$0.isInternal }
+        }
+
+        // DataKit also needs internal descriptors to release their remote handles.
+        package func propertyDescriptors(
+            of object: RemoteObject.ID,
+            ownProperties: Bool = true,
+            range: Range<Int>?
+        ) async throws -> [PropertyDescriptor] {
+            try await context.dispatch(GetPropertiesPayload(object: object, ownProperties: ownProperties, range: range))
         }
 
         /// Returns a compact preview for a remote object.
@@ -50,7 +59,11 @@ public enum Runtime {
 
         /// Returns entries for an array-like, map-like, or set-like remote object.
         public func collectionEntries(of object: RemoteObject.ID) async throws -> [CollectionEntry] {
-            try await context.dispatch(GetCollectionEntriesPayload(object: object))
+            try await collectionEntries(of: object, range: nil)
+        }
+
+        package func collectionEntries(of object: RemoteObject.ID, range: Range<Int>?) async throws -> [CollectionEntry] {
+            try await context.dispatch(GetCollectionEntriesPayload(object: object, range: range))
         }
 
         /// Releases one remote object handle.
@@ -92,10 +105,12 @@ public enum Runtime {
     package struct GetPropertiesPayload: Sendable {
         package let object: RemoteObject.ID
         package let ownProperties: Bool
+        package let range: Range<Int>?
 
-        package init(object: RemoteObject.ID, ownProperties: Bool) {
+        package init(object: RemoteObject.ID, ownProperties: Bool, range: Range<Int>?) {
             self.object = object
             self.ownProperties = ownProperties
+            self.range = range
         }
     }
 
@@ -109,9 +124,11 @@ public enum Runtime {
 
     package struct GetCollectionEntriesPayload: Sendable {
         package let object: RemoteObject.ID
+        package let range: Range<Int>?
 
-        package init(object: RemoteObject.ID) {
+        package init(object: RemoteObject.ID, range: Range<Int>?) {
             self.object = object
+            self.range = range
         }
     }
 
@@ -146,6 +163,7 @@ public enum Runtime {
 
         /// The backend handle for object values, if the value can be retained.
         public let id: ID?
+        package var classPrototypeID: ID?
 
         /// The primary JavaScript value kind.
         public let kind: Kind
@@ -358,6 +376,8 @@ public enum Runtime {
 
     /// A property descriptor for a remote object.
     public struct PropertyDescriptor: Sendable {
+        package var isInternal = false
+
         /// The property name.
         public let name: String
 

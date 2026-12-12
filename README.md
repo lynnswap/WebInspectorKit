@@ -99,6 +99,12 @@ In Console, tap Search to filter by message text, level, or source URL. Touch
 and hold a message to copy it. Scroll up to read earlier output and return to
 the bottom to follow new messages.
 
+Tap a line marked ▸ to inspect its objects. Console requests properties or
+collection entries when you open an object. Values can change after the
+message was logged, and navigation can make an object unavailable. Tap
+Load More to fetch another 100 items. WeakMap and WeakSet previews show
+up to 100 entries because WebKit can't skip ahead in these collections.
+
 Enter JavaScript at the bottom of Console. Return inserts a new line. Tap the
 arrow or press Command-Return to run the expression in the selected Runtime
 context. Tap the history button to edit a previous command before running it

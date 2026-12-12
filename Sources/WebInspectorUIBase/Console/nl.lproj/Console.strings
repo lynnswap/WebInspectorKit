@@ -4,3 +4,9 @@
 "console.empty.filter" = "Geen overeenkomende berichten";
 "console.run" = "JavaScript uitvoeren";
 "console.history" = "Opdrachtgeschiedenis";
+"console.objects" = "Objecten";
+"console.object.unavailable" = "Object niet beschikbaar";
+"console.object.empty" = "Geen eigenschappen of onderdelen";
+"console.value.unavailable" = "Waarde niet beschikbaar";
+"console.objects.more" = "Laad meer";
+"console.objects.preview" = "Voorvertoning beperkt tot 100 onderdelen";

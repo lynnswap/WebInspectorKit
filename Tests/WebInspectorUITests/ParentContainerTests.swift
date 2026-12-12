@@ -1400,7 +1400,7 @@ struct ParentContainerTests {
     }
 
     @Test
-    func consoleOrdersLogEventsAndDiscardsClearedReplies() async throws {
+    func consoleOrdersLogEventsAndPreservesTheSubmittedTarget() async throws {
         let fixture = try await makeLiveSession()
         let target = try await fixture.runtime.proxy.waitForCurrentPage()
         let backend = fixture.runtime.backend
@@ -1431,6 +1431,23 @@ struct ParentContainerTests {
         output.layoutIfNeeded()
         #expect(output.textLayout.textStorage.string.hasSuffix("LOG  first\n‹  42\n"))
 
+        controller.prompt.editor.text = "window.name = 'previous'"
+        controller.prompt.runCommand()
+        fixture.context.apply(.executionContextsCleared(target: target.id), targetID: target.id)
+        await controller.evaluationTask?.value
+        let evaluations = await backend.recordedCommands().filter { $0.method == "evaluate" }
+        #expect(evaluations.count == 1)
+    }
+
+    @Test
+    func consoleReleasesCompletedAndPendingObjectsOnClear() async throws {
+        let fixture = try await makeLiveSession()
+        let target = try await fixture.runtime.proxy.waitForCurrentPage()
+        let backend = fixture.runtime.backend
+        let controller = ConsoleViewController(context: fixture.context)
+        controller.loadViewIfNeeded()
+        let output = controller.output
+        output.frame = CGRect(x: 0, y: 0, width: 320, height: 180)
         await backend.enqueue(
             Runtime.EvaluationResult(object: .init(id: .init("completed"), kind: .object)),
             for: "Runtime", method: "evaluate"
@@ -1448,7 +1465,7 @@ struct ParentContainerTests {
         controller.prompt.editor.text = "({})"
         controller.prompt.runCommand()
         let task = try #require(controller.evaluationTask)
-        _ = await backend.waitForRecordedCommands(domain: "Runtime", method: "evaluate", count: 3)
+        _ = await backend.waitForRecordedCommands(domain: "Runtime", method: "evaluate", count: 2)
         await backend.enqueue((), for: "Runtime", method: "releaseObject")
         fixture.context.apply(.messagesCleared(reason: .init(rawValue: "console-api")), targetID: target.id)
         let completed = await backend.waitForRecordedCommands(domain: "Runtime", method: "releaseObject", count: 1)
@@ -1459,13 +1476,6 @@ struct ParentContainerTests {
         #expect(output.textLayout.textStorage.length == 0)
         let releases = await backend.waitForRecordedCommands(domain: "Runtime", method: "releaseObject", count: 2)
         #expect(releases.last?.payload.cast(as: Runtime.ReleaseObjectPayload.self)?.id == .init("late"))
-
-        controller.prompt.editor.text = "window.name = 'previous'"
-        controller.prompt.runCommand()
-        fixture.context.apply(.executionContextsCleared(target: target.id), targetID: target.id)
-        await controller.evaluationTask?.value
-        let evaluations = await backend.recordedCommands().filter { $0.method == "evaluate" }
-        #expect(evaluations.count == 3)
     }
 
     @Test
@@ -1527,11 +1537,128 @@ struct ParentContainerTests {
         }
         output.apply(.inserted(context.console.messages))
         output.layoutIfNeeded()
-        #expect(output.textLayout.textStorage.string == "LOG  before\nLOG  after\n")
+        #expect(output.textLayout.textStorage.string == "▸ LOG  before\n▸ LOG  after\n")
 
         output.filter = "before"
         output.layoutIfNeeded()
-        #expect(output.textLayout.textStorage.string == "LOG  before\n")
+        #expect(output.textLayout.textStorage.string == "▸ LOG  before\n")
+    }
+
+    @Test
+    func consoleInspectsObjectsAndNestedCollectionsOnDemand() async throws {
+        let fixture = try await makeLiveSession()
+        let backend = fixture.runtime.backend
+        let console = ConsoleViewController(context: fixture.context)
+        let navigation = UINavigationController(rootViewController: console)
+        let window = showInWindow(navigation)
+        defer { window.isHidden = true }
+        fixture.context.apply(.messageAdded(.init(
+            source: .init(rawValue: "console-api"), level: .init(rawValue: "log"), text: "Object",
+            parameters: [.init(id: .init("root"), kind: .object, description: "Object")]
+        )))
+        console.output.layoutIfNeeded()
+        let viewport = try #require(console.output.subviews.first { $0 is WebInspectorTextViewport })
+        let button = try #require(viewport.subviews.first { $0.accessibilityTraits.contains(.button) })
+        let initial = await backend.recordedCommands()
+        #expect(!initial.contains { $0.method == "getProperties" || $0.method == "getCollectionEntries" })
+        await backend.enqueue([
+            Runtime.PropertyDescriptor(name: "answer", value: .init(id: nil, kind: .number, value: .number(42))),
+            Runtime.PropertyDescriptor(name: "child", value: .init(
+                id: .init("child"), kind: .object, subtype: .init(rawValue: "map"), description: "Map"
+            ))
+        ], for: "Runtime", method: "getProperties")
+
+        UIView.performWithoutAnimation { _ = button.accessibilityActivate() }
+        let root = try #require(navigation.topViewController as? ConsoleObjectViewController)
+        root.loadViewIfNeeded()
+        await root.loadTask?.value
+        try #require(root.tableView.numberOfRows(inSection: 0) == 2)
+        let first = root.tableView(root.tableView, cellForRowAt: IndexPath(row: 0, section: 0))
+        let content = try #require(first.contentConfiguration as? UIListContentConfiguration)
+        #expect(content.text == "answer")
+        #expect(content.secondaryText == "42")
+        await backend.enqueue([
+            Runtime.CollectionEntry(
+                key: .init(id: nil, kind: .string, value: .string("key")),
+                value: .init(id: nil, kind: .boolean, value: .bool(true))
+            )
+        ], for: "Runtime", method: "getCollectionEntries")
+        UIView.performWithoutAnimation {
+            root.tableView(root.tableView, didSelectRowAt: IndexPath(row: 1, section: 0))
+        }
+        let map = try #require(navigation.topViewController as? ConsoleObjectViewController)
+        map.loadViewIfNeeded()
+        await map.loadTask?.value
+        try #require(map.tableView.numberOfRows(inSection: 0) == 1)
+        let entry = map.tableView(map.tableView, cellForRowAt: IndexPath(row: 0, section: 0))
+        let pair = try #require(entry.contentConfiguration as? UIListContentConfiguration)
+        #expect(pair.text == "\"key\"")
+        #expect(pair.secondaryText == "true")
+        let object = try #require(fixture.context.console.messages.first?.parameters.first)
+        fixture.context.apply(.messageAdded(.init(
+            source: .init(rawValue: "console-api"), level: .init(rawValue: "log"), text: "Proxy",
+            parameters: [.init(id: .init("proxy"), kind: .object, subtype: .init(rawValue: "proxy"))]
+        )))
+        let proxy = try #require(fixture.context.console.messages.last?.parameters.first)
+        let unavailable = ConsoleObjectViewController(objects: [proxy], context: fixture.context)
+        unavailable.loadViewIfNeeded()
+        #expect(unavailable.contentUnavailableConfiguration != nil)
+        #expect(unavailable.loadTask == nil)
+        let picker = ConsoleObjectViewController(objects: [object, proxy], context: fixture.context)
+        picker.loadViewIfNeeded()
+        #expect(picker.tableView.numberOfRows(inSection: 0) == 2)
+        await backend.enqueue((), for: "Runtime", method: "releaseObject")
+        fixture.context.apply(.messagesCleared(reason: .init(rawValue: "console-api")))
+        let releases = await backend.waitForRecordedCommands(domain: "Runtime", method: "releaseObject", count: 1)
+        #expect(releases.first?.payload.cast(as: Runtime.ReleaseObjectPayload.self)?.id == .init("child"))
+        #expect(picker.tableView.numberOfRows(inSection: 0) == 0)
+        #expect(picker.contentUnavailableConfiguration != nil)
+        let expired = ConsoleObjectViewController(objects: [object], context: fixture.context)
+        expired.loadViewIfNeeded()
+        #expect(expired.contentUnavailableConfiguration != nil)
+        #expect(expired.loadTask == nil)
+    }
+
+    @Test
+    func consolePagesPropertiesWithoutExposingInternalHandlesOrOpeningSymbols() async throws {
+        let fixture = try await makeLiveSession()
+        let backend = fixture.runtime.backend
+        fixture.context.apply(.messageAdded(.init(
+            source: .init(rawValue: "console-api"), level: .init(rawValue: "log"), text: "Array",
+            parameters: [.init(id: .init("array"), kind: .array)]
+        )))
+        let array = try #require(fixture.context.console.messages.first?.parameters.first)
+        var page = (0..<100).map { index in
+            Runtime.PropertyDescriptor(name: String(index), value: .init(id: nil, kind: .number, value: .number(Double(index))))
+        }
+        page.append(.init(name: "__proto__", value: .init(id: .init("prototype"), kind: .object)))
+        var classValue = Runtime.RemoteObject(id: .init("hidden"), kind: .function, subtype: .init(rawValue: "class"))
+        classValue.classPrototypeID = .init("class-prototype")
+        var hidden = Runtime.PropertyDescriptor(name: "[[Value]]", value: classValue)
+        hidden.isInternal = true
+        page.append(hidden)
+        await backend.enqueue((), for: "Runtime", method: "releaseObject")
+        await backend.enqueue(page, for: "Runtime", method: "getProperties")
+        let detail = ConsoleObjectViewController(objects: [array], context: fixture.context)
+        detail.loadViewIfNeeded()
+        await detail.loadTask?.value
+        try #require(detail.tableView.numberOfRows(inSection: 0) == 102)
+        await backend.enqueue([
+            Runtime.PropertyDescriptor(name: "100", value: .init(id: .init("sym"), kind: .symbol, description: "Symbol()"))
+        ], for: "Runtime", method: "getProperties")
+        let last = IndexPath(row: 101, section: 0)
+        detail.tableView(detail.tableView, didSelectRowAt: last)
+        await detail.loadTask?.value
+        let requests = await backend.recordedCommands().compactMap { $0.payload.cast(as: Runtime.GetPropertiesPayload.self) }
+        #expect(requests.map(\.range) == [0..<100, 100..<200])
+        let symbol = detail.tableView(detail.tableView, cellForRowAt: IndexPath(row: 100, section: 0))
+        #expect(symbol.accessoryType == .none)
+        #expect((symbol.contentConfiguration as? UIListContentConfiguration)?.secondaryText == "Symbol()")
+        for _ in 0..<3 { await backend.enqueue((), for: "Runtime", method: "releaseObject") }
+        fixture.context.apply(.messagesCleared(reason: .init(rawValue: "console-api")))
+        let releases = await backend.waitForRecordedCommands(domain: "Runtime", method: "releaseObject", count: 4)
+        let ids = releases.compactMap { $0.payload.cast(as: Runtime.ReleaseObjectPayload.self)?.id }
+        #expect(Set(ids) == Set([.init("prototype"), .init("hidden"), .init("sym"), .init("class-prototype")]))
     }
 
     @Test
