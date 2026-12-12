@@ -7,11 +7,7 @@ import WebInspectorProxyKit
 extension DOMTreeTextView {
     @MainActor
     final class RowRenderBuildCoordinator {
-        typealias IsCurrentBuild = @MainActor (
-            DOMTreeTextView.RowRenderBuildRequest,
-            DOMTreeTextView.RowRenderBuildResult
-        ) -> Bool
-        typealias ShouldApplyBuild = @MainActor (DOMTreeTextView.RowRenderBuildResult) -> Bool
+        typealias IsCurrentBuild = @MainActor (DOMTreeTextView.RowRenderBuildRequest) -> Bool
         typealias ApplyBuild = @MainActor (DOMTreeTextView.RowRenderBuildResult) -> Void
         typealias FinishBuild = @MainActor () -> Void
 
@@ -43,10 +39,6 @@ extension DOMTreeTextView {
 
         func removeCachedMarkup(keepingCapacity: Bool) {
             builder.removeCachedMarkup(keepingCapacity: keepingCapacity)
-        }
-
-        func pruneCachedMarkup(keeping nodeIDs: Set<DOMNode.ID>) {
-            builder.pruneCachedMarkup(keeping: nodeIDs)
         }
 
         func cancel() {
@@ -90,17 +82,12 @@ extension DOMTreeTextView {
         }
 
         func startBuild(
-            previousRowCapacity: Int,
-            previousTextCapacity: Int,
+            previousIndex: DOMTreeRowIndex,
             isCurrentBuild: @escaping IsCurrentBuild,
-            shouldApply: ShouldApplyBuild? = nil,
             apply: @escaping ApplyBuild,
             didFinish: FinishBuild? = nil
         ) {
-            let request = builder.makeBuildRequest(
-                previousRowCapacity: previousRowCapacity,
-                previousTextCapacity: previousTextCapacity
-            )
+            let request = builder.makeBuildRequest(previousIndex: previousIndex)
             generation &+= 1
             let buildGeneration = generation
             task?.cancel()
@@ -151,11 +138,7 @@ extension DOMTreeTextView {
                 }
                 guard !Task.isCancelled,
                       generation == buildGeneration,
-                      isCurrentBuild(request, buildResult) else {
-                    return
-                }
-                guard shouldApply?(buildResult) ?? true else {
-                    shouldNotifyFinish = true
+                      isCurrentBuild(request) else {
                     return
                 }
                 builder.acceptCompletedBuild(buildResult)
@@ -239,20 +222,11 @@ extension DOMTreeTextView {
             markupCache.removeAll(keepingCapacity: keepingCapacity)
         }
 
-        func pruneCachedMarkup(keeping nodeIDs: Set<DOMNode.ID>) {
-            markupCache = markupCache.filter { nodeIDs.contains($0.key.nodeID) }
-        }
-
-        func makeBuildRequest(
-            previousRowCapacity: Int,
-            previousTextCapacity: Int
-        ) -> DOMTreeTextView.RowRenderBuildRequest {
-            let expansionSnapshot = expansionState.snapshot
-            return DOMTreeTextView.RowRenderBuildRequest(
+        func makeBuildRequest(previousIndex: DOMTreeRowIndex) -> DOMTreeTextView.RowRenderBuildRequest {
+            DOMTreeTextView.RowRenderBuildRequest(
                 snapshot: treeController.snapshot,
-                expansionState: expansionSnapshot,
-                previousRowCapacity: previousRowCapacity,
-                previousTextCapacity: previousTextCapacity,
+                expansionState: expansionState.snapshot,
+                previousIndex: previousIndex,
                 markupCache: markupCache
             )
         }
@@ -283,12 +257,12 @@ extension DOMTreeTextView {
         func acceptCompletedBuild(_ result: DOMTreeTextView.RowRenderBuildResult) {
             markupCache = result.markupCache
 #if DEBUG
-            Self.lastCollectedNodeIDsForTesting = result.collectedNodeIDsForTesting
+            Self.lastCollectedNodeIDsForTesting = result.rowIndex.visibleNodeIDs
 #endif
         }
 
 #if DEBUG
-        private(set) static var lastCollectedNodeIDsForTesting: [DOMNode.ID] = []
+        private(set) static var lastCollectedNodeIDsForTesting: Set<DOMNode.ID> = []
 
         var cachedMarkupKeysForTesting: Set<DOMTreeTextView.MarkupCacheKey> {
             Set(markupCache.keys)
@@ -345,37 +319,15 @@ extension DOMTreeTextView {
     struct RowRenderBuildRequest: Sendable {
         let snapshot: DOMTreeSnapshot
         let expansionState: [DOMNode.ID: Bool]
-        let previousRowCapacity: Int
-        let previousTextCapacity: Int
+        let previousIndex: DOMTreeRowIndex
         let markupCache: [DOMTreeTextView.MarkupCacheKey: DOMTreeTextView.CachedMarkup]
-
-        init(
-            snapshot: DOMTreeSnapshot,
-            expansionState: [DOMNode.ID: Bool],
-            previousRowCapacity: Int,
-            previousTextCapacity: Int,
-            markupCache: [DOMTreeTextView.MarkupCacheKey: DOMTreeTextView.CachedMarkup]
-        ) {
-            self.snapshot = snapshot
-            self.expansionState = expansionState
-            self.previousRowCapacity = previousRowCapacity
-            self.previousTextCapacity = previousTextCapacity
-            self.markupCache = markupCache
-        }
 
         var treeRevision: UInt64 {
             snapshot.revision
         }
 
         func isNodeOpen(nodeID: DOMNode.ID, displayName: String) -> Bool {
-            if let explicitState = expansionState[nodeID] {
-                return explicitState
-            }
-            let name = displayName.lowercased()
-            if name == "head" {
-                return false
-            }
-            return name == "html" || name == "body"
+            expansionState[nodeID] ?? ExpansionState.isOpenByDefault(displayName)
         }
 
         func mayRender(_ invalidation: DOMTreeRenderInvalidation) -> Bool {
@@ -430,22 +382,10 @@ extension DOMTreeTextView {
     }
 
     struct RowRenderBuildResult: Sendable {
-        let rows: [DOMTreeRowRenderPlan]
-        let text: String
+        let rowIndex: DOMTreeRowIndex
+        let edit: RowEdit?
         let maxLineDisplayColumnCount: Int
-        let renderedNodeIDs: Set<DOMNode.ID>
         let markupCache: [DOMTreeTextView.MarkupCacheKey: DOMTreeTextView.CachedMarkup]
-#if DEBUG
-        let collectedNodeIDsForTesting: [DOMNode.ID]
-#endif
-
-        var observedContent: DOMTreeTextView.ObservedContent {
-            DOMTreeTextView.ObservedContent((
-                rows: rows,
-                text: text,
-                maxLineDisplayColumnCount: maxLineDisplayColumnCount
-            ))
-        }
     }
 }
 
@@ -468,18 +408,13 @@ extension DOMTreeTextView {
         private mutating func buildRows() async throws -> DOMTreeTextView.RowRenderBuildResult {
             try Task.checkCancellation()
 
-            let buildRows = try await collectVisibleRows()
+            let inputs = try await collectVisibleRows()
             var nextRows: [DOMTreeRowRenderPlan] = []
-            nextRows.reserveCapacity(request.previousRowCapacity)
-            var nextText = ""
-            nextText.reserveCapacity(request.previousTextCapacity)
+            nextRows.reserveCapacity(inputs.count)
             var utf16Location = 0
             var maxLineDisplayColumnCount = 0
 
-            func appendLine(
-                _ rowInput: DOMTreeTextView.RowRenderInput
-            ) async throws -> DOMTreeRowRenderPlan {
-                try Task.checkCancellation()
+            for rowInput in inputs {
                 let rowIndex = nextRows.count
                 if rowIndex > 0 && rowIndex.isMultiple(of: 128) {
                     await Task.yield()
@@ -493,46 +428,30 @@ extension DOMTreeTextView {
 
                 maxLineDisplayColumnCount = max(maxLineDisplayColumnCount, row.displayColumnCount)
                 nextRows.append(row)
-                if rowIndex > 0 {
-                    nextText.append("\n")
-                }
-                nextText.append(row.text)
                 utf16Location += row.documentRange.length + 1
-                return row
             }
 
-            for rowInput in buildRows.rows {
-                _ = try await appendLine(rowInput)
+            try Task.checkCancellation()
+            let edit = RowEdit(previous: request.previousIndex.rows, next: nextRows)
+            var rowIndex = request.previousIndex
+            if let edit {
+                rowIndex.updateRows(nextRows, changedRows: edit.replacementRows)
+                if rowIndex.visibleNodeIDs != request.previousIndex.visibleNodeIDs {
+                    markupCache = markupCache.filter { rowIndex.visibleNodeIDs.contains($0.key.nodeID) }
+                }
             }
-
-#if DEBUG
             return DOMTreeTextView.RowRenderBuildResult(
-                rows: nextRows,
-                text: nextText,
+                rowIndex: rowIndex,
+                edit: edit,
                 maxLineDisplayColumnCount: maxLineDisplayColumnCount,
-                renderedNodeIDs: Set(buildRows.renderedNodeIDs),
-                markupCache: markupCache,
-                collectedNodeIDsForTesting: buildRows.renderedNodeIDs
-            )
-#else
-            return DOMTreeTextView.RowRenderBuildResult(
-                rows: nextRows,
-                text: nextText,
-                maxLineDisplayColumnCount: maxLineDisplayColumnCount,
-                renderedNodeIDs: Set(buildRows.renderedNodeIDs),
                 markupCache: markupCache
             )
-#endif
         }
 
-        private func collectVisibleRows() async throws -> (
-            rows: [DOMTreeTextView.RowRenderInput],
-            renderedNodeIDs: [DOMNode.ID]
-        ) {
+        private func collectVisibleRows() async throws -> [DOMTreeTextView.RowRenderInput] {
             var rows: [DOMTreeTextView.RowRenderInput] = []
-            rows.reserveCapacity(request.previousRowCapacity)
+            rows.reserveCapacity(request.previousIndex.rows.count)
             var visitedNodeIDs = Set<DOMNode.ID>()
-            var renderedNodeIDs: [DOMNode.ID] = []
 
             func collect(_ nodeID: DOMNode.ID, depth: Int) throws {
                 try Task.checkCancellation()
@@ -556,7 +475,6 @@ extension DOMTreeTextView {
                         isClosingTag: false
                     )
                 )
-                renderedNodeIDs.append(nodeID)
 
                 guard hasDisclosure, isOpen else {
                     return
@@ -584,7 +502,7 @@ extension DOMTreeTextView {
                 }
                 try collect(nodeID, depth: 0)
             }
-            return (rows, renderedNodeIDs)
+            return rows
         }
 
         private mutating func renderedRow(

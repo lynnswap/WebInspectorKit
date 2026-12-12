@@ -170,7 +170,7 @@ struct DOMTreeTextViewTests {
     func textDocumentVendsRowParagraphsWithStableIdentity() throws {
         let document = DOMTreeTextDocument()
         let rows = makeRowDocumentRows(["alpha", "beta"])
-        document.replaceDocument(with: attributedRowDocument(rows: rows), rows: rows)
+        document.replaceDocument(with: attributedRowDocument(rows: rows), rowIndex: DOMTreeRowIndex(rows: rows))
 
         let firstParagraph = try #require(document.textContentStorage(
             document.textContentStorage,
@@ -189,7 +189,7 @@ struct DOMTreeTextViewTests {
     func textDocumentLayoutFragmentsExposeRowIdentity() throws {
         let document = DOMTreeTextDocument()
         let rows = makeRowDocumentRows(["alpha", "beta"])
-        document.replaceDocument(with: attributedRowDocument(rows: rows), rows: rows)
+        document.replaceDocument(with: attributedRowDocument(rows: rows), rowIndex: DOMTreeRowIndex(rows: rows))
         document.textContainer.size = CGSize(width: 1_000, height: 1_000)
 
         let fullRange = try #require(document.textRange(for: NSRange(location: 0, length: document.utf16Length)))
@@ -212,13 +212,13 @@ struct DOMTreeTextViewTests {
     func textDocumentSingleRowReplacementPreservesSurroundingRowIdentities() throws {
         let document = DOMTreeTextDocument()
         let initialRows = makeRowDocumentRows(["first", "middle", "third"])
-        document.replaceDocument(with: attributedRowDocument(rows: initialRows), rows: initialRows)
+        document.replaceDocument(with: attributedRowDocument(rows: initialRows), rowIndex: DOMTreeRowIndex(rows: initialRows))
 
         let nextRows = makeRowDocumentRows(["first", "second", "third"])
         document.replaceCharacters(
             in: initialRows[1].documentRange,
             with: attributedRowDocument(rows: [nextRows[1]]),
-            rows: nextRows
+            rowIndex: DOMTreeRowIndex(rows: nextRows)
         )
 
         let firstParagraph = try #require(document.textContentStorage(
@@ -945,6 +945,25 @@ struct DOMTreeTextViewTests {
     }
 
     @Test
+    func replacingOneChildUpdatesTheRowIdentityEvenWhenMarkupIsUnchanged() async throws {
+        let session = makeDOMTreeFixture(root: selectionRevealRaceDocument())
+        let view = await makeTreeView(fixture: session)
+        let originalText = view.documentTextForTesting
+        let replacement = selectionRevealRaceTargetNode(id: 5)
+
+        let didReplace = await waitForRenderedDocumentTreeUpdate(
+            in: view,
+            fixture: session,
+            update: { session.applySetChildNodes(parent: nodeID(3), children: [replacement]) },
+            until: { view.localMarkupTextByNodeIDForTesting([nodeID(5)])[nodeID(5)] != nil }
+        )
+
+        #expect(didReplace)
+        #expect(view.documentTextForTesting == originalText)
+        #expect(view.localMarkupTextByNodeIDForTesting([nodeID(4)]).isEmpty)
+    }
+
+    @Test
     func scrollingUsesViewportSurfacesWithoutRebuildingAllDecorations() async throws {
         let session = makeDOMTreeFixture(root: selectionRevealRaceDocument())
         let view = await makeTreeView(fixture: session)
@@ -1062,17 +1081,11 @@ struct DOMTreeTextViewTests {
         let view = await makeTreeView(fixture: session)
         view.resetPerformanceCountersForTesting()
 
-        let htmlID = try #require(
-            session.snapshot().nodesByID.first { entry in
-                entry.value.localName == "html"
-            }?.key
-        )
-        session.selectNode(htmlID)
+        session.selectNode(nodeID(7))
         #expect(await view.waitForObservedTreeRevisionForTesting(session.selectionRevision))
-        view.routeCurrentSelectionInvalidationForTesting()
-        view.layoutIfNeeded()
+        #expect(await view.waitForRowDocumentForTesting())
 
-        #expect(view.selectedRowRectsForTesting().count == 1)
+        #expect(view.drawnSelectedRowRectsForTesting.count == 1)
         #expect(view.buildRowRenderPlanCallCountForTesting == 0)
     }
 
@@ -2012,10 +2025,10 @@ private func selectionRevealRaceBodyChildren(prefixCount: Int) -> [DOM.Node] {
     } + [selectionRevealRaceTargetNode()]
 }
 
-private func selectionRevealRaceTargetNode() -> DOM.Node {
+private func selectionRevealRaceTargetNode(id: Int = 4) -> DOM.Node {
     let attributes = [DOM.Attribute(name: "id", value: "selected-target")]
     return DOM.Node(
-        id: proxyNodeID(4),
+        id: proxyNodeID(id),
         nodeType: 1,
         nodeName: "DIV",
         localName: "div",
