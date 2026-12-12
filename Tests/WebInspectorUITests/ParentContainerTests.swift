@@ -1350,6 +1350,27 @@ struct ParentContainerTests {
     }
 
     @Test
+    func consoleFiltersTheFormattedArguments() throws {
+        let context = makeContext()
+        let format = "%cLoaded %s items (%d%%)"
+        context.apply(.messageAdded(.init(
+            source: .init(rawValue: "console-api"), level: .init(rawValue: "log"), text: format,
+            parameters: [
+                .init(id: nil, kind: .string, value: .string(format)),
+                .init(id: nil, kind: .string, value: .string("color: red")),
+                .init(id: nil, kind: .number, value: .number(3)),
+                .init(id: nil, kind: .number, value: .number(75.7)),
+                .init(id: nil, kind: .string, value: .string("done"))
+            ]
+        )))
+        let output = ConsoleOutputView(frame: CGRect(x: 0, y: 0, width: 320, height: 180))
+        output.filter = "loaded 3"
+        output.apply(.inserted(context.console.messages))
+        output.layoutIfNeeded()
+        #expect(output.textLayout.textStorage.string == "LOG  Loaded 3 items (75%) done\n")
+    }
+
+    @Test
     func consoleFilteringPreservesTheDisplayedValueOfAReusedObject() throws {
         let context = makeContext()
         let output = ConsoleOutputView(frame: CGRect(x: 0, y: 0, width: 320, height: 180))

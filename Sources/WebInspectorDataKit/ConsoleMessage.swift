@@ -82,6 +82,8 @@ public final class ConsoleMessage: WebInspectorModel {
         } else if message.type?.rawValue == "timing" {
             // Timers carry the elapsed time separately from the arguments passed to timeLog.
             textWithArguments = ([message.text] + arguments).joined(separator: " ")
+        } else if message.parameters.first?.kind == .string, arguments.count > 1 {
+            textWithArguments = Self.format(arguments)
         } else {
             textWithArguments = arguments.joined(separator: " ")
         }
@@ -94,6 +96,54 @@ public final class ConsoleMessage: WebInspectorModel {
         networkRequestID = message.networkRequestID.map(NetworkRequest.ID.init)
         timestamp = message.timestamp
         self.targetID = targetID
+    }
+
+    private static func format(_ arguments: [String]) -> String {
+        let format = arguments[0]
+        var remaining = arguments.dropFirst()
+        var result = ""
+        var index = format.startIndex
+        while index < format.endIndex {
+            let character = format[index]
+            format.formIndex(after: &index)
+            guard character == "%", index < format.endIndex else {
+                result.append(character)
+                continue
+            }
+            let token = format[index]
+            if token == "%" {
+                result.append("%")
+            } else if let argument = remaining.first {
+                switch token {
+                case "s", "o", "O":
+                    result += argument
+                case "d", "i":
+                    let scanner = Scanner(string: argument)
+                    if scanner.scanString("0x") != nil {
+                        result += scanner.scanUInt64(representation: .hexadecimal).map(String.init) ?? "NaN"
+                    } else {
+                        result += scanner.scanInt().map(String.init) ?? "NaN"
+                    }
+                case "f":
+                    result += Scanner(string: argument).scanDouble().map(Runtime.JSONValue.numberText) ?? "NaN"
+                case "c":
+                    // CSS is consumed but does not style native inspector output.
+                    break
+                default:
+                    result.append("%")
+                    continue
+                }
+                remaining = remaining.dropFirst()
+            } else {
+                result.append("%")
+                continue
+            }
+            format.formIndex(after: &index)
+        }
+        if !remaining.isEmpty {
+            result += " " + remaining.joined(separator: " ")
+        }
+        return result
     }
 
     func updateRepeatCount(_ count: Int, timestamp: Double?) {
