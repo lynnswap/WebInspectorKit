@@ -984,6 +984,9 @@ struct DOMTreeTextViewTests {
             }
         )
         #expect(didRenderRows)
+        let match = (view.documentTextForTesting as NSString).range(of: "prefix-20")
+        try #require(match.location != NSNotFound)
+        view.decorateFindTextRange(match, style: .found)
         view.setContentOffset(.zero, animated: false)
         view.layoutSubviews()
         let maximumOffset = view.contentSize.height - view.bounds.height
@@ -998,6 +1001,13 @@ struct DOMTreeTextViewTests {
 
         #expect(view.fragmentSubviewCountForTesting > 0)
         #expect(view.updateContentDecorationsCallCountForTesting == 0)
+        let found = view.findHighlightRectsForTesting
+        try #require(!found.isEmpty)
+        view.decorateFindTextRange(match, style: .highlighted)
+        #expect(view.findHighlightRectsForTesting.isEmpty)
+        #expect(view.currentFindHighlightRectsForTesting == found)
+        view.clearFindDecorations()
+        #expect(view.currentFindHighlightRectsForTesting.isEmpty)
     }
 
     @Test

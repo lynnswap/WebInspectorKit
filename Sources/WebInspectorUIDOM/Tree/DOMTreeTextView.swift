@@ -498,7 +498,6 @@ final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegat
         guard !ranges.isEmpty else {
             return
         }
-        setNeedsDisplayForTextRanges(ranges)
         updateFindHighlightFragmentViews()
     }
 
@@ -1207,17 +1206,6 @@ final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegat
         return rows[index]
     }
 
-    private func textOffset(for location: any NSTextLocation) -> Int? {
-        let offset = textContentStorage.offset(
-            from: textContentStorage.documentRange.location,
-            to: location
-        )
-        guard offset != NSNotFound else {
-            return nil
-        }
-        return clampedTextOffset(offset)
-    }
-
     private func clearHoveredRow() {
         guard hoveredNodeID != nil else {
             return
@@ -1568,7 +1556,11 @@ final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegat
         let editedLength = max(range.length, replacement.length)
         invalidateTextLayout(for: NSRange(location: range.location, length: editedLength))
         if let first = changedRows.first, let last = changedRows.last {
-            setNeedsDisplayForTextRanges([NSUnionRange(first.documentRange, last.documentRange)])
+#if DEBUG
+            performanceCounters.rowSpanDisplayInvalidationCallCount += 1
+#endif
+            let rect = modelContentRowRect(for: first).union(modelContentRowRect(for: last))
+            invalidateTextFragmentViews(intersecting: rect.insetBy(dx: -2, dy: -2))
         }
     }
 
@@ -1763,15 +1755,10 @@ final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegat
             foundRects = []
             highlightedRects = []
         } else {
-            let fragmentRange = textRange(for: fragmentView.layoutFragment)
-            foundRects = textRects(
-                in: surfaceFrame,
-                ranges: Self.ranges(findDecorationState.foundRanges, intersecting: fragmentRange)
-            )
-            highlightedRects = textRects(
-                in: surfaceFrame,
-                ranges: Self.ranges(findDecorationState.highlightedRanges, intersecting: fragmentRange)
-            )
+            let fragmentRange = textDocument.nsRange(for: fragmentView.layoutFragment)
+            let matches = findDecorationState.intersections(in: fragmentRange)
+            foundRects = textRects(in: surfaceFrame, ranges: matches.found)
+            highlightedRects = textRects(in: surfaceFrame, ranges: matches.highlighted)
         }
         let foundColor = foundRects.isEmpty
             ? nil
@@ -1906,28 +1893,6 @@ final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegat
         return result.isNull ? nil : result
     }
 
-    private func textSegmentRects(
-        for range: NSRange,
-        type: NSTextLayoutManager.SegmentType,
-        options: NSTextLayoutManager.SegmentOptions = [.rangeNotRequired]
-    ) -> [CGRect] {
-        guard let textRange = textRange(for: range) else {
-            return []
-        }
-
-        layoutManager.ensureLayout(for: textRange)
-        var rects: [CGRect] = []
-        layoutManager.enumerateTextSegments(
-            in: textRange,
-            type: type,
-            options: options
-        ) { _, rect, _, _ in
-            rects.append(rect)
-            return true
-        }
-        return rects
-    }
-
     private func textRects(in layoutFragmentFrame: CGRect, ranges: [NSRange]) -> [CGRect] {
         guard !ranges.isEmpty else {
             return []
@@ -1936,31 +1901,16 @@ final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegat
         var rects: [CGRect] = []
         let fragmentLocalBounds = CGRect(origin: .zero, size: layoutFragmentFrame.size)
         for range in ranges {
-            for rect in textSegmentRects(for: range, type: .standard) {
+            guard let textRange = textRange(for: range) else { continue }
+            layoutManager.enumerateTextSegments(in: textRange, type: .standard, options: [.rangeNotRequired]) { _, rect, _, _ in
                 let localRect = rect.offsetBy(dx: -layoutFragmentFrame.minX, dy: -layoutFragmentFrame.minY)
-                guard localRect.intersects(fragmentLocalBounds) else {
-                    continue
+                if localRect.intersects(fragmentLocalBounds) {
+                    rects.append(localRect)
                 }
-                rects.append(localRect)
+                return true
             }
         }
         return rects
-    }
-
-    private func textRange(for layoutFragment: NSTextLayoutFragment) -> NSRange {
-        let fragmentStart = textOffset(for: layoutFragment.rangeInElement.location) ?? 0
-        let fragmentEnd = textOffset(for: layoutFragment.rangeInElement.endLocation) ?? fragmentStart
-        return NSRange(location: fragmentStart, length: max(0, fragmentEnd - fragmentStart))
-    }
-
-    private static func ranges(_ ranges: [NSRange], intersecting fragmentRange: NSRange) -> [NSRange] {
-        guard !ranges.isEmpty, fragmentRange.length > 0 else {
-            return []
-        }
-        return ranges.compactMap { range in
-            let intersection = NSIntersectionRange(range, fragmentRange)
-            return intersection.length > 0 ? intersection : nil
-        }
     }
 
     private static func optionalColorsEqual(_ lhs: CGColor?, _ rhs: CGColor?) -> Bool {
@@ -2077,31 +2027,6 @@ final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegat
             return []
         }
         return [CGRect(origin: .zero, size: surfaceFrame.size)]
-    }
-
-    private func setNeedsDisplayForTextRanges(_ ranges: [NSRange]) {
-        guard !ranges.isEmpty else {
-            return
-        }
-
-        #if DEBUG
-        performanceCounters.rowSpanDisplayInvalidationCallCount += 1
-        #endif
-
-        var invalidatedRect = CGRect.null
-        for range in ranges {
-            for row in rowsIntersectingTextRange(range) {
-                for rect in contentRowRects(for: row) {
-                    invalidatedRect = invalidatedRect.union(rect)
-                }
-            }
-        }
-
-        if invalidatedRect.isNull {
-            setNeedsDisplayForVisibleTextFragments()
-        } else {
-            invalidateTextFragmentViews(intersecting: invalidatedRect.insetBy(dx: -2, dy: -2))
-        }
     }
 
     private func setNeedsDisplayForVisibleTextFragments() {
@@ -2280,12 +2205,20 @@ extension DOMTreeTextView {
 
     func caretRect(for position: UITextPosition) -> CGRect {
         let offset = offset(from: position)
-        let rects = textSegmentRects(
-            for: NSRange(location: offset, length: 0),
+        guard let range = textRange(for: NSRange(location: offset, length: 0)) else {
+            return .zero
+        }
+        layoutManager.ensureLayout(for: range)
+        var firstRect: CGRect?
+        layoutManager.enumerateTextSegments(
+            in: range,
             type: .standard,
             options: [.rangeNotRequired, .upstreamAffinity]
-        )
-        guard let segmentRect = rects.first else {
+        ) { _, rect, _, _ in
+            firstRect = rect
+            return false
+        }
+        guard let segmentRect = firstRect else {
             return .zero
         }
         let localRect = CGRect(
@@ -2901,6 +2834,14 @@ extension DOMTreeTextView {
     func clearDrawnSelectedRowRectsForTesting() {
         selectedRowRects = []
         updateRowBackgroundFragmentViews()
+    }
+
+    var findHighlightRectsForTesting: [CGRect] {
+        textContentView.subviews.compactMap { $0 as? DOMTreeTextLayoutFragmentView }.flatMap(\.findHighlightRects)
+    }
+
+    var currentFindHighlightRectsForTesting: [CGRect] {
+        textContentView.subviews.compactMap { $0 as? DOMTreeTextLayoutFragmentView }.flatMap(\.currentFindHighlightRects)
     }
 
     var fragmentSubviewCountForTesting: Int {

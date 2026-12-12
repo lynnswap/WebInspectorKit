@@ -66,6 +66,28 @@ struct DOMTreeFindDecorationStateTests {
     }
 
     @Test
+    func fragmentIntersectionsClipOverlappingMatchesAndTrackStyleChanges() {
+        let state = DOMTreeTextView.FindDecorationState()
+        let spanning = NSRange(location: 2, length: 14)
+        let nested = NSRange(location: 4, length: 2)
+        let later = NSRange(location: 12, length: 7)
+        let fragment = NSRange(location: 10, length: 5)
+
+        _ = state.decorate(later, style: .found)
+        _ = state.decorate(spanning, style: .highlighted)
+        _ = state.decorate(nested, style: .found)
+        let matches = state.intersections(in: fragment)
+        #expect(matches.highlighted == [fragment])
+        #expect(matches.found == [NSRange(location: 12, length: 3)])
+
+        _ = state.decorate(later, style: .highlighted)
+        _ = state.decorate(spanning, style: .normal)
+        let updated = state.intersections(in: fragment)
+        #expect(updated.highlighted == [NSRange(location: 12, length: 3)])
+        #expect(updated.found.isEmpty)
+    }
+
+    @Test
     func clearInvalidatesPreviousRangesAndEmptiesState() {
         let state = DOMTreeTextView.FindDecorationState()
         let firstFound = NSRange(location: 0, length: 1)

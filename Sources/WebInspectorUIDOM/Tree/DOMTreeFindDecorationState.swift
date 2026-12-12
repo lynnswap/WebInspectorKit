@@ -6,8 +6,15 @@ import UIKit
 extension DOMTreeTextView {
     @MainActor
     final class FindDecorationState {
+        private struct Match {
+            let range: NSRange
+            let maximumEnd: Int
+        }
+
         private var foundRangeIndex = OrderedRangeIndex()
         private var highlightedRangeIndex = OrderedRangeIndex()
+        // Keep document order separate from UIKit's publication order. Changing style preserves the index.
+        private var matches: [Match] = []
         private var batchDepth = 0
         private var pendingInvalidationRanges: [NSRange] = []
 
@@ -23,28 +30,82 @@ extension DOMTreeTextView {
             foundRangeIndex.isEmpty && highlightedRangeIndex.isEmpty
         }
 
+        func intersections(in fragment: NSRange) -> (found: [NSRange], highlighted: [NSRange]) {
+            guard fragment.length > 0, !isEmpty else {
+                return ([], [])
+            }
+            if matches.isEmpty {
+                let ranges = (foundRanges + highlightedRanges).sorted { $0.location < $1.location }
+                matches.reserveCapacity(ranges.count)
+                for range in ranges {
+                    appendMatch(range)
+                }
+            }
+
+            // A match may start in an earlier paragraph and extend past a shorter match.
+            var lower = 0
+            var upper = matches.count
+            while lower < upper {
+                let middle = (lower + upper) / 2
+                if matches[middle].maximumEnd <= fragment.location {
+                    lower = middle + 1
+                } else {
+                    upper = middle
+                }
+            }
+
+            var found: [NSRange] = []
+            var highlighted: [NSRange] = []
+            for match in matches[lower...] {
+                guard match.range.location < NSMaxRange(fragment) else { break }
+                let intersection = NSIntersectionRange(match.range, fragment)
+                guard intersection.length > 0 else { continue }
+                if highlightedRangeIndex.contains(match.range) {
+                    highlighted.append(intersection)
+                } else {
+                    found.append(intersection)
+                }
+            }
+            return (found, highlighted)
+        }
+
+        private func appendMatch(_ range: NSRange) {
+            let maximumEnd = max(matches.last?.maximumEnd ?? 0, NSMaxRange(range))
+            matches.append(Match(range: range, maximumEnd: maximumEnd))
+        }
+
         func decorate(_ clampedRange: NSRange, style: UITextSearchFoundTextStyle) -> [NSRange] {
             guard clampedRange.length > 0 else {
                 return []
             }
 
-            switch style {
-            case .normal:
-                guard remove(clampedRange) else {
-                    return []
+            let wasFound = foundRangeIndex.contains(clampedRange)
+            let wasHighlighted = highlightedRangeIndex.contains(clampedRange)
+            if style == .normal {
+                guard wasFound || wasHighlighted else { return [] }
+                matches.removeAll(keepingCapacity: true)
+            } else {
+                let highlight = style == .highlighted
+                guard !(highlight ? wasHighlighted : wasFound) else { return [] }
+                if !wasFound && !wasHighlighted {
+                    let canAppend = matches.last.map { $0.range.location <= clampedRange.location } ?? isEmpty
+                    if canAppend {
+                        appendMatch(clampedRange)
+                    } else {
+                        matches.removeAll(keepingCapacity: true)
+                    }
                 }
-            case .found:
-                guard decorateFound(clampedRange) else {
-                    return []
+                if highlight {
+                    highlightedRangeIndex.append(clampedRange)
+                } else {
+                    foundRangeIndex.append(clampedRange)
                 }
-            case .highlighted:
-                guard decorateHighlighted(clampedRange) else {
-                    return []
-                }
-            @unknown default:
-                guard decorateFound(clampedRange) else {
-                    return []
-                }
+            }
+            if wasFound {
+                foundRangeIndex.remove(clampedRange)
+            }
+            if wasHighlighted {
+                highlightedRangeIndex.remove(clampedRange)
             }
             return invalidatedRanges([clampedRange])
         }
@@ -54,6 +115,7 @@ extension DOMTreeTextView {
             guard !previousRanges.isEmpty else {
                 return []
             }
+            matches.removeAll()
             foundRangeIndex.removeAll()
             highlightedRangeIndex.removeAll()
             return invalidatedRanges(previousRanges)
@@ -77,45 +139,6 @@ extension DOMTreeTextView {
             return ranges
         }
 
-        private func decorateFound(_ range: NSRange) -> Bool {
-            let isFound = foundRangeIndex.contains(range)
-            let isHighlighted = highlightedRangeIndex.contains(range)
-            guard !isFound || isHighlighted else {
-                return false
-            }
-            if isFound {
-                foundRangeIndex.remove(range)
-            }
-            if isHighlighted {
-                highlightedRangeIndex.remove(range)
-            }
-            foundRangeIndex.append(range)
-            return true
-        }
-
-        private func decorateHighlighted(_ range: NSRange) -> Bool {
-            let isFound = foundRangeIndex.contains(range)
-            let isHighlighted = highlightedRangeIndex.contains(range)
-            guard isFound || !isHighlighted else {
-                return false
-            }
-            if isFound {
-                foundRangeIndex.remove(range)
-            }
-            if isHighlighted {
-                highlightedRangeIndex.remove(range)
-            }
-            highlightedRangeIndex.append(range)
-            return true
-        }
-
-        @discardableResult
-        private func remove(_ range: NSRange) -> Bool {
-            let removedFound = foundRangeIndex.remove(range)
-            let removedHighlighted = highlightedRangeIndex.remove(range)
-            return removedFound || removedHighlighted
-        }
-
         private func invalidatedRanges(_ ranges: [NSRange]) -> [NSRange] {
             guard !ranges.isEmpty else {
                 return []
@@ -130,21 +153,13 @@ extension DOMTreeTextView {
         private struct OrderedRangeIndex {
             private var slots: [NSRange?] = []
             private var positionsByRange: [NSRange: Int] = [:]
-            private var cachedRanges: [NSRange] = []
-            private var isCacheValid = true
-            private var liveCount = 0
 
             var ranges: [NSRange] {
-                mutating get {
-                    if !isCacheValid {
-                        rebuildCache()
-                    }
-                    return cachedRanges
-                }
+                slots.compactMap(\.self)
             }
 
             var isEmpty: Bool {
-                liveCount == 0
+                positionsByRange.isEmpty
             }
 
             func contains(_ range: NSRange) -> Bool {
@@ -157,44 +172,22 @@ extension DOMTreeTextView {
                 }
                 positionsByRange[range] = slots.count
                 slots.append(range)
-                liveCount += 1
-                if isCacheValid {
-                    cachedRanges.append(range)
-                }
             }
 
-            @discardableResult
-            mutating func remove(_ range: NSRange) -> Bool {
-                guard let position = positionsByRange.removeValue(forKey: range) else {
-                    return false
+            mutating func remove(_ range: NSRange) {
+                if let position = positionsByRange.removeValue(forKey: range) {
+                    slots[position] = nil
+                    compactIfNeeded()
                 }
-
-                slots[position] = nil
-                liveCount -= 1
-                isCacheValid = false
-                compactIfNeeded()
-                return true
             }
 
             mutating func removeAll() {
                 slots.removeAll()
                 positionsByRange.removeAll()
-                cachedRanges.removeAll()
-                isCacheValid = true
-                liveCount = 0
-            }
-
-            private mutating func rebuildCache() {
-                var ranges: [NSRange] = []
-                ranges.reserveCapacity(liveCount)
-                for case let range? in slots {
-                    ranges.append(range)
-                }
-                cachedRanges = ranges
-                isCacheValid = true
             }
 
             private mutating func compactIfNeeded() {
+                let liveCount = positionsByRange.count
                 guard slots.count > 64, liveCount * 2 < slots.count else {
                     return
                 }
