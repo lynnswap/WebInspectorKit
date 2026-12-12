@@ -4,8 +4,8 @@ import WebInspectorDataKit
 import WebInspectorUIBase
 
 @MainActor
-final class ConsoleOutputView: UIScrollView, UIContextMenuInteractionDelegate {
-    private static let padding = UIEdgeInsets(top: 10, left: 14, bottom: 12, right: 14)
+final class ConsoleOutputView: UIScrollView {
+    private static let padding = UIEdgeInsets(top: 10, left: 10, bottom: 12, right: 10)
     let textLayout = WebInspectorTextLayout()
     private lazy var viewport = WebInspectorTextViewport(textLayout: textLayout, textInsets: Self.padding)
     private let emptyLabel = UILabel()
@@ -18,6 +18,27 @@ final class ConsoleOutputView: UIScrollView, UIContextMenuInteractionDelegate {
         let level: String
         let objects: [RuntimeObject]
         let runtime: RuntimeInspector?
+
+        var showsSeverity: Bool { message != nil || level == "error" }
+
+        var severityColor: UIColor? {
+            switch level {
+            case "error": .systemRed
+            case "warning": .systemOrange
+            case "debug": .systemPurple
+            case "info": .systemBlue
+            case "log": .secondaryLabel
+            default: nil
+            }
+        }
+
+        var color: UIColor {
+            switch level {
+            case "›": .systemBlue
+            case "‹": .systemGreen
+            default: severityColor ?? .secondaryLabel
+            }
+        }
 
         init(_ message: ConsoleMessage) {
             self.message = message
@@ -52,28 +73,27 @@ final class ConsoleOutputView: UIScrollView, UIContextMenuInteractionDelegate {
     override init(frame: CGRect) {
         super.init(frame: frame)
         contentInsetAdjustmentBehavior = .never
+        // Leave room for the bar on either edge, including naturally right-aligned paragraphs.
+        textLayout.textContainer.lineFragmentPadding = 10
         alwaysBounceVertical = true
         keyboardDismissMode = .interactive
-        viewport.fragmentAccessibilityLabel = { fragment in
-            (fragment.textElement as? NSTextParagraph)?.attributedString.string.trimmingCharacters(in: .newlines)
+        viewport.configureFragment = { [weak self] view in
+            self?.configureFragment(view)
         }
-        viewport.fragmentAccessibilityAction = { [weak self] fragment in
-            guard let objects = self?.line(for: fragment)?.objects, !objects.isEmpty else { return nil }
-            return { [weak self] in
-                guard let inspect = self?.onInspect else { return false }
-                inspect(objects)
-                return true
-            }
-        }
-        addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(inspectLine)))
+        let tap = UITapGestureRecognizer(target: self, action: #selector(inspectLine))
+        addGestureRecognizer(tap)
         addSubview(viewport)
+        viewport.enableTextSelection(after: tap)
         emptyLabel.font = .preferredFont(forTextStyle: .body)
         emptyLabel.textColor = .secondaryLabel
         emptyLabel.textAlignment = .center
         emptyLabel.numberOfLines = 0
         emptyLabel.adjustsFontForContentSizeCategory = true
         addSubview(emptyLabel)
-        addInteraction(UIContextMenuInteraction(delegate: self))
+        unsafe NotificationCenter.default.addObserver(
+            self, selector: #selector(severityStyleChanged),
+            name: UIAccessibility.differentiateWithoutColorDidChangeNotification, object: nil
+        )
         registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (view: ConsoleOutputView, _) in
             view.invalidateOutput(from: 0)
         }
@@ -82,6 +102,53 @@ final class ConsoleOutputView: UIScrollView, UIContextMenuInteractionDelegate {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         nil
+    }
+
+    private var showsLevelNames: Bool {
+        unsafe UIAccessibility.shouldDifferentiateWithoutColor
+    }
+
+    private func configureFragment(_ view: WebInspectorTextFragmentView) {
+        let range = textLayout.nsRange(for: view.fragment)
+        guard let index = lineIndex(at: range.location),
+              let paragraph = view.fragment.textElement as? NSTextParagraph else { return }
+        let line = lines[index]
+        if line.showsSeverity {
+            let start = index == 0 ? 0 : ends[index - 1]
+            let direction = textLayout.layoutManager.baseWritingDirection(at: view.fragment.rangeInElement.location)
+            view.leadingBar = (line.color, range.location == start, NSMaxRange(range) >= ends[index], direction == .rightToLeft)
+        }
+        var label = paragraph.attributedString.string.trimmingCharacters(in: .newlines)
+        if line.severityColor != nil && !showsLevelNames {
+            label = "\(line.level.uppercased())  \(label)"
+        }
+        guard !label.isEmpty else { return }
+        view.isAccessibilityElement = true
+        view.accessibilityLabel = label
+        let objects = line.objects
+        if objects.isEmpty {
+            view.accessibilityTraits = .staticText
+        } else {
+            view.accessibilityTraits = .button
+            view.activation = { [weak self] in
+                guard let inspect = self?.onInspect else { return false }
+                inspect(objects)
+                return true
+            }
+        }
+    }
+
+    @objc private func severityStyleChanged() {
+        invalidateOutput(from: 0)
+    }
+
+    // UIKit treats a UITextInput as one accessible field. Expose the actionable lines instead.
+    override var accessibilityElements: [Any]? {
+        get {
+            if !emptyLabel.isHidden { return [emptyLabel] }
+            return viewport.subviews.filter(\.isAccessibilityElement).sorted { $0.frame.minY < $1.frame.minY }
+        }
+        set { super.accessibilityElements = newValue }
     }
 
     func append(_ line: Line, reveal: Bool = false, afterEvent boundary: UInt64? = nil) {
@@ -143,6 +210,7 @@ final class ConsoleOutputView: UIScrollView, UIContextMenuInteractionDelegate {
         let labelFont = metrics.scaledFont(for: .monospacedSystemFont(ofSize: 11, weight: .semibold), compatibleWith: traitCollection)
         let paragraph = NSMutableParagraphStyle()
         paragraph.paragraphSpacing = 6
+        let showLevel = showsLevelNames
         func append(_ line: Line, to replacement: NSMutableAttributedString) {
             let text = line.text
             let level = line.level
@@ -152,13 +220,6 @@ final class ConsoleOutputView: UIScrollView, UIContextMenuInteractionDelegate {
             }
             if line.message == nil || filter.isEmpty || text.localizedCaseInsensitiveContains(filter)
                 || level.localizedCaseInsensitiveContains(filter) || location?.localizedCaseInsensitiveContains(filter) == true {
-                let color: UIColor = switch level {
-                case "error": .systemRed
-                case "warning": .systemOrange
-                case "info", "›": .systemBlue
-                case "‹": .systemGreen
-                default: .secondaryLabel
-                }
                 if !line.objects.isEmpty {
                     replacement.append(NSAttributedString(
                         string: "▸ ",
@@ -166,11 +227,17 @@ final class ConsoleOutputView: UIScrollView, UIContextMenuInteractionDelegate {
                     ))
                 }
                 let repeats = line.message?.repeatCount ?? 1
-                let count = repeats > 1 ? " ×\(repeats)" : ""
-                replacement.append(NSAttributedString(
-                    string: "\(level.uppercased())\(count)  ",
-                    attributes: [.font: labelFont, .foregroundColor: color]
-                ))
+                var prefix = line.severityColor == nil || showLevel ? level.uppercased() : ""
+                if repeats > 1 {
+                    if !prefix.isEmpty { prefix += " " }
+                    prefix += "×\(repeats)"
+                }
+                if !prefix.isEmpty {
+                    replacement.append(NSAttributedString(
+                        string: prefix + "  ",
+                        attributes: [.font: labelFont, .foregroundColor: line.color]
+                    ))
+                }
                 replacement.append(NSAttributedString(
                     string: text,
                     attributes: [.font: font, .foregroundColor: UIColor.label]
@@ -192,6 +259,7 @@ final class ConsoleOutputView: UIScrollView, UIContextMenuInteractionDelegate {
             append(lines[index], to: replacement)
             if range.length == 0 && replacement.length == 0 { continue }
             replacement.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: replacement.length))
+            viewport.clearSelectionIfAffected(by: range)
             textLayout.replaceCharacters(in: range, with: replacement)
             let delta = replacement.length - range.length
             if delta != 0 {
@@ -210,10 +278,9 @@ final class ConsoleOutputView: UIScrollView, UIContextMenuInteractionDelegate {
             ends.append(start + replacement.length)
         }
         replacement.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: replacement.length))
-        textLayout.replaceCharacters(
-            in: NSRange(location: start, length: textLayout.textStorage.length - start),
-            with: replacement
-        )
+        let range = NSRange(location: start, length: textLayout.textStorage.length - start)
+        viewport.clearSelectionIfAffected(by: range)
+        textLayout.replaceCharacters(in: range, with: replacement)
     }
 
     override func layoutSubviews() {
@@ -231,6 +298,7 @@ final class ConsoleOutputView: UIScrollView, UIContextMenuInteractionDelegate {
         if textLayout.textContainer.size.width != width {
             textLayout.textContainer.size = CGSize(width: width, height: .greatestFiniteMagnitude)
         }
+        if needsEdit || resized { manager.textSelectionNavigation.flushLayoutCache() }
 
         let empty = textLayout.textStorage.length == 0
         emptyLabel.isHidden = !empty
@@ -240,7 +308,7 @@ final class ConsoleOutputView: UIScrollView, UIContextMenuInteractionDelegate {
                 : String(localized: "console.empty.filter", table: "Console", bundle: WebInspectorUILocalization.bundle)
             emptyLabel.frame = bounds.insetBy(dx: Self.padding.left, dy: 0)
         }
-        let pin = revealTailOnLayout || (followsTail && (needsEdit || resized))
+        let pin = revealTailOnLayout || (!viewport.hasSelection && followsTail && (needsEdit || resized))
         revealTailOnLayout = false
         if pin && !empty, let tail = textLayout.textRange(for: NSRange(location: textLayout.textStorage.length - 1, length: 1)) {
             manager.ensureLayout(for: tail)
@@ -261,6 +329,10 @@ final class ConsoleOutputView: UIScrollView, UIContextMenuInteractionDelegate {
     }
 
     @objc private func inspectLine(_ recognizer: UITapGestureRecognizer) {
+        if viewport.hasSelection {
+            viewport.clearTextSelection()
+            return
+        }
         guard let objects = line(at: recognizer.location(in: viewport))?.objects, !objects.isEmpty else { return }
         onInspect?(objects)
     }
@@ -270,11 +342,11 @@ final class ConsoleOutputView: UIScrollView, UIContextMenuInteractionDelegate {
               fragment.layoutFragmentFrame.minY <= point.y, point.y < fragment.layoutFragmentFrame.maxY else {
             return nil
         }
-        return line(for: fragment)
+        let location = textLayout.nsRange(for: fragment).location
+        return lineIndex(at: location).map { lines[$0] }
     }
 
-    private func line(for fragment: NSTextLayoutFragment) -> Line? {
-        let location = textLayout.nsRange(for: fragment).location
+    private func lineIndex(at location: Int) -> Int? {
         var lower = 0
         var upper = ends.count
         while lower < upper {
@@ -285,23 +357,7 @@ final class ConsoleOutputView: UIScrollView, UIContextMenuInteractionDelegate {
                 upper = middle
             }
         }
-        return lower < ends.count ? lines[lower] : nil
-    }
-
-    func contextMenuInteraction(
-        _ interaction: UIContextMenuInteraction,
-        configurationForMenuAtLocation location: CGPoint
-    ) -> UIContextMenuConfiguration? {
-        guard let line = line(at: convert(location, to: viewport)) else { return nil }
-        let text = line.text
-        return UIContextMenuConfiguration(actionProvider: { _ in
-            UIMenu(children: [
-                UIAction(
-                    title: String(localized: "Copy", bundle: WebInspectorUILocalization.bundle),
-                    image: UIImage(systemName: "doc.on.doc")
-                ) { _ in UIPasteboard.general.string = text }
-            ])
-        })
+        return lower < ends.count ? lower : nil
     }
 }
 #endif

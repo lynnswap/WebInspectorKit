@@ -7,7 +7,7 @@ import UIHostingMenu
 import UIKit
 
 @MainActor
-final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegate {
+final class DOMTreeTextView: UIScrollView, UITextInteractionDelegate {
     typealias RequestChildrenAction = @MainActor (DOMNode.ID) async -> Bool
     typealias HighlightNodeAction = @MainActor (DOMNode.ID, DOMTreePageHighlightOwner) async throws -> Void
     typealias RestoreHighlightAction = @MainActor () async throws -> Void
@@ -45,13 +45,6 @@ final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegat
     private let textDocument = DOMTreeTextDocument()
     private(set) lazy var textContentView = WebInspectorTextViewport(textLayout: textDocument.layout, textInsets: Self.textInsets)
     private lazy var findCoordinator = DOMTreeTextView.FindCoordinator(textView: self)
-    private lazy var textSelectionInteraction: UITextInteraction = {
-        let interaction = UITextInteraction(for: .nonEditable)
-        interaction.delegate = self
-        interaction.textInput = self
-        return interaction
-    }()
-    private lazy var textInputTokenizer = UITextInputStringTokenizer(textInput: self)
     private lazy var domMenuHostingMenu = UIHostingMenu(
         rootView: DOMTreeMenuView(model: menuModel)
     )
@@ -90,13 +83,9 @@ final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegat
     private var maxLineDisplayColumnCount = 0
     private var multiSelection = DOMTreeTextView.SelectionController()
     private var menuAnchorButton: UIButton?
-    private var selectedTextNSRange = NSRange(location: 0, length: 0)
-    private var markedTextNSRange: NSRange?
-    private var markedTextStyleStorage: [NSAttributedString.Key: Any]?
     private let requestChildrenAction: RequestChildrenAction?
     private let highlightNodeAction: HighlightNodeAction?
     private let restoreHighlightAction: RestoreHighlightAction?
-    weak var inputDelegate: UITextInputDelegate?
 #if DEBUG
     private let performanceCounters = DOMTreeTextView.PerformanceCounters()
     private var observedTreeRevisionWaitersForTesting: [UInt64: TreeRevisionWaiterForTesting] = [:]
@@ -321,7 +310,7 @@ final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegat
         let disclosureHit = isDisclosureHit(at: location, in: row)
 
         dismissDOMMenuAnchor()
-        clearTextSelection()
+        textContentView.clearTextSelection()
         if disclosureHit {
             toggle(row: row)
         } else if modifiers.contains(.shift) {
@@ -431,16 +420,12 @@ final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegat
     }
 
     func clampedTextRange(_ range: NSRange) -> NSRange {
-        let length = textDocument.utf16Length
-        let lower = min(max(0, range.location), length)
-        let upper = min(max(lower, range.location + range.length), length)
-        return NSRange(location: lower, length: upper - lower)
+        textContentView.clampedTextRange(range)
     }
 
     func interactionShouldBegin(_ interaction: UITextInteraction, at point: CGPoint) -> Bool {
-        let contentPoint = convert(point, to: textContentView)
-        if let row = row(at: contentPoint),
-           isDisclosureHit(at: contentPoint, in: row) {
+        if let row = row(at: point),
+           isDisclosureHit(at: point, in: row) {
             return false
         }
         dismissDOMMenuAnchor()
@@ -450,30 +435,6 @@ final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegat
 
     func interactionWillBegin(_ interaction: UITextInteraction) {
         dismissDOMMenuAnchor()
-    }
-
-    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
-        if action == #selector(copy(_:)) {
-            return selectedTextNSRange.length > 0
-        }
-        return super.canPerformAction(action, withSender: sender)
-    }
-
-    override func copy(_ sender: Any?) {
-        guard selectedTextNSRange.length > 0,
-              let text = text(in: DOMTreeTextRange(range: selectedTextNSRange))
-        else {
-            return
-        }
-        UIPasteboard.general.string = text
-    }
-
-    func editMenu(for textRange: UITextRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
-        let range = clampedTextRange(nsRange(from: textRange))
-        guard range.length > 0 else {
-            return UIMenu(children: [])
-        }
-        return makeTextSelectionEditMenu(for: range)
     }
 
     private func configureTextSystem() {
@@ -503,9 +464,10 @@ final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegat
         addGestureRecognizer(secondaryClickRecognizer)
 
         addGestureRecognizer(UIHoverGestureRecognizer(target: self, action: #selector(handleHover(_:))))
-        addInteraction(textSelectionInteraction)
-        for gestureRecognizer in textSelectionInteraction.gesturesForFailureRequirements {
-            gestureRecognizer.require(toFail: tapRecognizer)
+        textContentView.selectableLength = { [textDocument] in textDocument.utf16Length }
+        textContentView.enableTextSelection(after: tapRecognizer, delegate: self)
+        textContentView.selectionMenu = { [weak self] range in
+            self?.makeTextSelectionEditMenu(for: range)
         }
         addInteraction(findCoordinator.findInteraction)
         registerForTraitChanges(UITraitCollection.systemTraitsAffectingColorAppearance) { (self: DOMTreeTextView, _) in
@@ -861,7 +823,7 @@ final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegat
             replaceRowDocument(buildResult.rowIndex)
         }
         reconcileMultiSelectionAfterReload()
-        clampTextSelectionAfterTextChange()
+        textContentView.clampTextSelectionAfterTextChange()
         maxLineDisplayColumnCount = buildResult.maxLineDisplayColumnCount
         updateMeasuredTextWidth()
         pruneChildRequestState()
@@ -898,7 +860,7 @@ final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegat
         selectionRevealState.reset()
         multiSelection.reset()
         dismissDOMMenuAnchor()
-        clearTextSelection()
+        textContentView.clearTextSelection()
         return true
     }
 
@@ -1369,7 +1331,7 @@ final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegat
         guard !nodeIDs.isEmpty else {
             return UIMenu(children: [])
         }
-        let selectedText = selectedRows.count == 1 ? text(in: DOMTreeTextRange(range: range)) : nil
+        let selectedText = selectedRows.count == 1 ? textContentView.text(in: range) : nil
         return makeDOMMenu(for: nodeIDs, selectedText: selectedText)
     }
 
@@ -1420,7 +1382,7 @@ final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegat
             undoManager: undoManager,
             localMarkupTextByNodeID: localMarkupTextByNodeID(for: nodeIDs),
             clearLocalSelection: { [weak self] in
-                self?.clearTextSelection()
+                self?.textContentView.clearTextSelection()
                 self?.clearMultiSelection(keepingLast: nil)
             }
         )
@@ -1797,280 +1759,6 @@ final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegat
             animated: isRenderingActive
         )
         selectionRevealState.consumePendingSelection()
-    }
-}
-
-extension DOMTreeTextView {
-    var hasText: Bool {
-        !documentText.isEmpty
-    }
-
-    func insertText(_ text: String) {}
-
-    func deleteBackward() {}
-
-    var selectedTextRange: UITextRange? {
-        get { DOMTreeTextRange(range: selectedTextNSRange) }
-        set { setSelectedTextRange(newValue) }
-    }
-
-    var markedTextRange: UITextRange? {
-        markedTextNSRange.map(DOMTreeTextRange.init(range:))
-    }
-
-    var markedTextStyle: [NSAttributedString.Key: Any]? {
-        get { markedTextStyleStorage }
-        set { markedTextStyleStorage = newValue }
-    }
-
-    var beginningOfDocument: UITextPosition {
-        DOMTreeTextPosition(offset: 0)
-    }
-
-    var endOfDocument: UITextPosition {
-        DOMTreeTextPosition(offset: documentTextUTF16Length)
-    }
-
-    var tokenizer: UITextInputTokenizer {
-        textInputTokenizer
-    }
-
-    var textInputView: UIView {
-        self
-    }
-
-    func text(in range: UITextRange) -> String? {
-        let range = clampedTextRange(nsRange(from: range))
-        guard range.length > 0 else {
-            return ""
-        }
-        return (documentText as NSString).substring(with: range)
-    }
-
-    func replace(_ range: UITextRange, withText text: String) {}
-
-    func setMarkedText(_ markedText: String?, selectedRange: NSRange) {
-        markedTextNSRange = markedText.map { _ in selectedTextNSRange }
-    }
-
-    func unmarkText() {
-        markedTextNSRange = nil
-    }
-
-    func textRange(from fromPosition: UITextPosition, to toPosition: UITextPosition) -> UITextRange? {
-        let startOffset = offset(from: fromPosition)
-        let endOffset = offset(from: toPosition)
-        let lower = min(startOffset, endOffset)
-        let upper = max(startOffset, endOffset)
-        return DOMTreeTextRange(range: clampedTextRange(NSRange(location: lower, length: upper - lower)))
-    }
-
-    func position(from position: UITextPosition, offset: Int) -> UITextPosition? {
-        DOMTreeTextPosition(offset: clampedTextOffset(self.offset(from: position) + offset))
-    }
-
-    func position(from position: UITextPosition, in direction: UITextLayoutDirection, offset: Int) -> UITextPosition? {
-        let signedOffset = switch direction {
-        case .left, .up:
-            -offset
-        case .right, .down:
-            offset
-        @unknown default:
-            offset
-        }
-        return self.position(from: position, offset: signedOffset)
-    }
-
-    func compare(_ position: UITextPosition, to other: UITextPosition) -> ComparisonResult {
-        let lhs = offset(from: position)
-        let rhs = offset(from: other)
-        if lhs == rhs {
-            return .orderedSame
-        }
-        return lhs < rhs ? .orderedAscending : .orderedDescending
-    }
-
-    func offset(from: UITextPosition, to toPosition: UITextPosition) -> Int {
-        offset(from: toPosition) - offset(from: from)
-    }
-
-    func position(within range: UITextRange, farthestIn direction: UITextLayoutDirection) -> UITextPosition? {
-        let range = nsRange(from: range)
-        let offset = switch direction {
-        case .left, .up:
-            range.location
-        case .right, .down:
-            NSMaxRange(range)
-        @unknown default:
-            range.location
-        }
-        return DOMTreeTextPosition(offset: clampedTextOffset(offset))
-    }
-
-    func characterRange(byExtending position: UITextPosition, in direction: UITextLayoutDirection) -> UITextRange? {
-        let offset = offset(from: position)
-        let range: NSRange
-        switch direction {
-        case .left, .up:
-            range = NSRange(location: max(0, offset - 1), length: min(1, offset))
-        case .right, .down:
-            range = NSRange(location: offset, length: offset < documentTextUTF16Length ? 1 : 0)
-        @unknown default:
-            range = NSRange(location: offset, length: 0)
-        }
-        return DOMTreeTextRange(range: clampedTextRange(range))
-    }
-
-    func baseWritingDirection(for position: UITextPosition, in direction: UITextStorageDirection) -> NSWritingDirection {
-        .leftToRight
-    }
-
-    func setBaseWritingDirection(_ writingDirection: NSWritingDirection, for range: UITextRange) {}
-
-    func firstRect(for range: UITextRange) -> CGRect {
-        selectionRects(for: range).first?.rect ?? .zero
-    }
-
-    func caretRect(for position: UITextPosition) -> CGRect {
-        let offset = offset(from: position)
-        guard let range = textDocument.layout.textRange(for: NSRange(location: offset, length: 0)) else {
-            return .zero
-        }
-        layoutManager.ensureLayout(for: range)
-        var firstRect: CGRect?
-        layoutManager.enumerateTextSegments(
-            in: range,
-            type: .standard,
-            options: [.rangeNotRequired, .upstreamAffinity]
-        ) { _, rect, _, _ in
-            firstRect = rect
-            return false
-        }
-        guard let segmentRect = firstRect else {
-            return .zero
-        }
-        let localRect = CGRect(
-            x: segmentRect.minX,
-            y: segmentRect.minY,
-            width: 2,
-            height: segmentRect.height
-        )
-        return textContentView.convert(localRect, to: self)
-    }
-
-    func selectionRects(for range: UITextRange) -> [UITextSelectionRect] {
-        let range = clampedTextRange(nsRange(from: range))
-        guard range.length > 0,
-              let textRange = textDocument.layout.textRange(for: range)
-        else {
-            return []
-        }
-
-        var rects: [UITextSelectionRect] = []
-        layoutManager.enumerateTextSegments(
-            in: textRange,
-            type: .standard,
-            options: [.rangeNotRequired]
-        ) { [weak self] _, rect, _, _ in
-            guard let self else {
-                return false
-            }
-            rects.append(
-                DOMTreeTextSelectionRect(
-                    rect: self.textContentView.convert(rect, to: self),
-                    containsStart: rects.isEmpty,
-                    containsEnd: false
-                )
-            )
-            return true
-        }
-        if let lastRect = rects.last as? DOMTreeTextSelectionRect {
-            lastRect.containsSelectionEnd = true
-        }
-        return rects
-    }
-
-    func closestPosition(to point: CGPoint) -> UITextPosition? {
-        DOMTreeTextPosition(offset: textOffset(at: point))
-    }
-
-    func closestPosition(to point: CGPoint, within range: UITextRange) -> UITextPosition? {
-        let range = clampedTextRange(nsRange(from: range))
-        return DOMTreeTextPosition(offset: min(max(textOffset(at: point), range.location), NSMaxRange(range)))
-    }
-
-    func characterRange(at point: CGPoint) -> UITextRange? {
-        let offset = textOffset(at: point)
-        return DOMTreeTextRange(
-            range: clampedTextRange(
-                NSRange(location: offset, length: offset < documentTextUTF16Length ? 1 : 0)
-            )
-        )
-    }
-
-    private var documentTextUTF16Length: Int {
-        textDocument.utf16Length
-    }
-
-    private func setSelectedTextRange(_ range: UITextRange?) {
-        let nextRange = range.map { clampedTextRange(nsRange(from: $0)) } ?? NSRange(location: 0, length: 0)
-        guard selectedTextNSRange != nextRange else {
-            return
-        }
-        inputDelegate?.selectionWillChange(self)
-        selectedTextNSRange = nextRange
-        inputDelegate?.selectionDidChange(self)
-    }
-
-    private func clearTextSelection() {
-        setSelectedTextRange(DOMTreeTextRange(range: NSRange(location: 0, length: 0)))
-    }
-
-    private func clampTextSelectionAfterTextChange() {
-        selectedTextNSRange = clampedTextRange(selectedTextNSRange)
-        if let markedTextNSRange {
-            self.markedTextNSRange = clampedTextRange(markedTextNSRange)
-        }
-    }
-
-    private func nsRange(from range: UITextRange) -> NSRange {
-        guard let range = range as? DOMTreeTextRange else {
-            return NSRange(location: 0, length: 0)
-        }
-        return range.range
-    }
-
-    private func offset(from position: UITextPosition) -> Int {
-        guard let position = position as? DOMTreeTextPosition else {
-            return 0
-        }
-        return clampedTextOffset(position.offset)
-    }
-
-    private func clampedTextOffset(_ offset: Int) -> Int {
-        min(max(0, offset), documentTextUTF16Length)
-    }
-
-    private func textOffset(at point: CGPoint) -> Int {
-        let contentPoint = convert(point, to: textContentView)
-        guard let row = row(at: contentPoint) else {
-            if contentPoint.y < 0 {
-                return 0
-            }
-            return documentTextUTF16Length
-        }
-        let column = min(
-            max(0, Int(round(contentPoint.x / Self.characterWidth))),
-            row.documentRange.length
-        )
-        return clampedTextOffset(row.documentRange.location + column)
-    }
-
-    private func row(containingTextOffset offset: Int) -> DOMTreeRowRenderPlan? {
-        let offset = clampedTextOffset(offset)
-        return rows.first { row in
-            offset >= row.documentRange.location && offset <= NSMaxRange(row.documentRange)
-        }
     }
 }
 
@@ -2460,7 +2148,7 @@ extension DOMTreeTextView {
             return false
         }
         dismissDOMMenuAnchor()
-        clearTextSelection()
+        textContentView.clearTextSelection()
         if modifiers.contains(.shift) {
             extendMultiSelection(to: row)
             return true
@@ -2585,68 +2273,5 @@ extension DOMTreeTextView {
     }
 }
 #endif // DEBUG
-
-private final class DOMTreeTextPosition: UITextPosition {
-    let offset: Int
-
-    init(offset: Int) {
-        self.offset = offset
-        super.init()
-    }
-}
-
-private final class DOMTreeTextRange: UITextRange {
-    let range: NSRange
-
-    init(range: NSRange) {
-        self.range = range
-        super.init()
-    }
-
-    override var start: UITextPosition {
-        DOMTreeTextPosition(offset: range.location)
-    }
-
-    override var end: UITextPosition {
-        DOMTreeTextPosition(offset: NSMaxRange(range))
-    }
-
-    override var isEmpty: Bool {
-        range.length == 0
-    }
-}
-
-private final class DOMTreeTextSelectionRect: UITextSelectionRect {
-    private let storageRect: CGRect
-    private let containsSelectionStart: Bool
-    var containsSelectionEnd: Bool
-
-    init(rect: CGRect, containsStart: Bool, containsEnd: Bool) {
-        self.storageRect = rect
-        self.containsSelectionStart = containsStart
-        self.containsSelectionEnd = containsEnd
-        super.init()
-    }
-
-    override var rect: CGRect {
-        storageRect
-    }
-
-    override var writingDirection: NSWritingDirection {
-        .leftToRight
-    }
-
-    override var containsStart: Bool {
-        containsSelectionStart
-    }
-
-    override var containsEnd: Bool {
-        containsSelectionEnd
-    }
-
-    override var isVertical: Bool {
-        false
-    }
-}
 
 #endif // canImport(UIKit)

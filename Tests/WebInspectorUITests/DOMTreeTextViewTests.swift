@@ -122,6 +122,8 @@ struct DOMTreeTextViewTests {
         let rootID = try #require(session.currentPageRootNode?.id)
 
         #expect(view.documentTextForTesting.isEmpty)
+        #expect(!view.textContentView.hasText)
+        #expect(!view.textContentView.canPerformAction(#selector(UIResponderStandardEditActions.selectAll(_:)), withSender: nil))
 
         let didRenderDocumentElement = await waitForRenderedDocumentTreeUpdate(
             in: view,

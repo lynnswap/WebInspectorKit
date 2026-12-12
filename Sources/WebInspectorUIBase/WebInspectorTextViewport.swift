@@ -4,13 +4,20 @@ import UIKit
 // TextKit calls this delegate during UIKit layout, but the protocol is not main actor isolated.
 @MainActor
 package final class WebInspectorTextViewport: UIView, @preconcurrency NSTextViewportLayoutControllerDelegate {
-    private let textLayout: WebInspectorTextLayout
+    let textLayout: WebInspectorTextLayout
+    lazy var textInputTokenizer = UITextInputStringTokenizer(textInput: self)
+    var selectedTextNSRange = NSRange(location: 0, length: 0)
+    var markedTextNSRange: NSRange?
+    package var markedTextStyle: [NSAttributedString.Key: Any]?
+    package weak var inputDelegate: UITextInputDelegate?
+    package var selectableLength: (() -> Int)?
+    package var selectionMenu: ((NSRange) -> UIMenu?)?
+
     private let textInsets: UIEdgeInsets
     private let fragmentViews = NSMapTable<NSTextLayoutFragment, WebInspectorTextFragmentView>.weakToWeakObjects()
     private var staleViews: Set<WebInspectorTextFragmentView> = []
 
-    package var fragmentAccessibilityLabel: ((NSTextLayoutFragment) -> String?)?
-    package var fragmentAccessibilityAction: ((NSTextLayoutFragment) -> (() -> Bool)?)?
+    package var configureFragment: ((WebInspectorTextFragmentView) -> Void)?
     package var backgroundColors: ((NSTextLayoutFragment) -> [CGColor])?
     private let findDecorations = WebInspectorFindDecorations()
     package var findColors: (found: UIColor, current: UIColor)?
@@ -28,6 +35,32 @@ package final class WebInspectorTextViewport: UIView, @preconcurrency NSTextView
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    package override var canBecomeFirstResponder: Bool { true }
+
+    // The text container can be much wider and taller than the scroll view.
+    package override var accessibilityFrame: CGRect {
+        get {
+            guard let scrollView = superview as? UIScrollView else { return super.accessibilityFrame }
+            return unsafe UIAccessibility.convertToScreenCoordinates(scrollView.bounds, in: scrollView)
+        }
+        set { super.accessibilityFrame = newValue }
+    }
+
+    package override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        if action == #selector(copy(_:)) { return selectedTextNSRange.length > 0 }
+        if action == #selector(selectAll(_:)) { return selectedTextNSRange.length < documentTextUTF16Length }
+        return super.canPerformAction(action, withSender: sender)
+    }
+
+    package override func copy(_ sender: Any?) {
+        guard selectedTextNSRange.length > 0 else { return }
+        UIPasteboard.general.string = text(in: selectedTextNSRange)
+    }
+
+    package override func selectAll(_ sender: Any?) {
+        selectedTextRange = textRange(from: beginningOfDocument, to: endOfDocument)
     }
 
     package func viewportBounds(for controller: NSTextViewportLayoutController) -> CGRect {
@@ -68,12 +101,7 @@ package final class WebInspectorTextViewport: UIView, @preconcurrency NSTextView
             staleViews.remove(existing)
         } else {
             view = WebInspectorTextFragmentView(fragment: fragment)
-            if let label = fragmentAccessibilityLabel?(fragment), !label.isEmpty {
-                view.isAccessibilityElement = true
-                view.activation = fragmentAccessibilityAction?(fragment)
-                view.accessibilityTraits = view.activation == nil ? .staticText : .button
-                view.accessibilityLabel = label
-            }
+            configureFragment?(view)
             fragmentViews.setObject(view, forKey: fragment)
         }
         view.updateFrame(visibleRect: visibleTextRect(horizontalPadding: 64))
@@ -173,19 +201,20 @@ package final class WebInspectorTextViewport: UIView, @preconcurrency NSTextView
     }
 }
 
-final class WebInspectorTextFragmentView: UIView {
+package final class WebInspectorTextFragmentView: UIView {
     struct Highlight: Equatable {
         let rects: [CGRect]
         let color: CGColor
     }
 
-    var activation: (() -> Bool)?
+    package var leadingBar: (color: UIColor, starts: Bool, ends: Bool, rightToLeft: Bool)?
+    package var activation: (() -> Bool)?
 
-    override func accessibilityActivate() -> Bool {
+    package override func accessibilityActivate() -> Bool {
         activation?() ?? super.accessibilityActivate()
     }
 
-    let fragment: NSTextLayoutFragment
+    package let fragment: NSTextLayoutFragment
     private var drawPoint = CGPoint.zero
     var backgroundColors: [CGColor] = [] {
         didSet { if oldValue != backgroundColors { setNeedsDisplay() } }
@@ -235,13 +264,23 @@ final class WebInspectorTextFragmentView: UIView {
         }
     }
 
-    override func draw(_ rect: CGRect) {
+    package override func draw(_ rect: CGRect) {
         guard let context = UIGraphicsGetCurrentContext() else { return }
         let line = CGRect(x: 0, y: drawPoint.y, width: bounds.width, height: fragment.layoutFragmentFrame.height)
         context.saveGState()
         for color in backgroundColors {
             context.setFillColor(color)
             context.fill(line)
+        }
+        if let leadingBar {
+            let lastLine = fragment.textLineFragments.last { $0.characterRange.length > 0 }
+            let height = leadingBar.ends ? (lastLine?.typographicBounds.maxY ?? line.height) : line.height
+            let bar = CGRect(x: leadingBar.rightToLeft ? line.maxX - 3 : 0, y: line.minY, width: 3, height: height)
+            var corners: UIRectCorner = []
+            if leadingBar.starts { corners.formUnion([.topLeft, .topRight]) }
+            if leadingBar.ends { corners.formUnion([.bottomLeft, .bottomRight]) }
+            leadingBar.color.setFill()
+            UIBezierPath(roundedRect: bar, byRoundingCorners: corners, cornerRadii: CGSize(width: 1.5, height: 1.5)).fill()
         }
         for case let highlight? in [found, current] {
             context.setFillColor(highlight.color)

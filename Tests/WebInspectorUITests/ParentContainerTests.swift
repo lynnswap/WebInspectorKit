@@ -1327,7 +1327,10 @@ struct ParentContainerTests {
             ]
         )), target: second)
         deliver(.messageRepeatCountUpdated(count: 3, timestamp: 2), target: first)
-        #expect(output.textLayout.textStorage.string == "WARNING ×3  One\nTwo\nLOG  Three 42 0.30000000000000004\n")
+        let levels = unsafe UIAccessibility.shouldDifferentiateWithoutColor
+        let warning = levels ? "WARNING " : ""
+        let log = levels ? "LOG  " : ""
+        #expect(output.textLayout.textStorage.string == "\(warning)×3  One\nTwo\n\(log)Three 42 0.30000000000000004\n")
         output.filter = "two"
         output.layoutIfNeeded()
         #expect(!output.textLayout.textStorage.string.contains("Three"))
@@ -1342,7 +1345,7 @@ struct ParentContainerTests {
         #expect(output.textLayout.textStorage.length == 0)
         output.filter = "42"
         output.layoutIfNeeded()
-        #expect(output.textLayout.textStorage.string == "LOG  Three 42 0.30000000000000004\n")
+        #expect(output.textLayout.textStorage.string == "\(log)Three 42 0.30000000000000004\n")
         deliver(.messagesCleared(reason: .init(rawValue: "console-api")), target: nil)
         #expect(output.textLayout.textStorage.length == 0)
     }
@@ -1396,7 +1399,9 @@ struct ParentContainerTests {
         prompt.runCommand()
         await controller.evaluationTask?.value
         output.layoutIfNeeded()
-        #expect(output.textLayout.textStorage.string.contains("ERROR  \"oops\""))
+        #expect(output.textLayout.textStorage.string.contains("\"oops\""))
+        let fragments = output.accessibilityElements?.compactMap { $0 as? WebInspectorTextFragmentView } ?? []
+        #expect(fragments.contains { $0.leadingBar?.color == .systemRed && $0.accessibilityLabel?.contains("ERROR") == true })
     }
 
     @Test
@@ -1429,7 +1434,7 @@ struct ParentContainerTests {
         await gate.open()
         await controller.evaluationTask?.value
         output.layoutIfNeeded()
-        #expect(output.textLayout.textStorage.string.hasSuffix("LOG  first\n‹  42\n"))
+        #expect(output.textLayout.textStorage.string.hasSuffix("first\n‹  42\n"))
 
         controller.prompt.editor.text = "window.name = 'previous'"
         controller.prompt.runCommand()
@@ -1491,7 +1496,8 @@ struct ParentContainerTests {
         output.layoutIfNeeded()
         output.append(.init(text: "42", level: "‹"), afterEvent: 1)
         output.layoutIfNeeded()
-        #expect(output.textLayout.textStorage.string == "LOG  first\n‹  42\nLOG  later\n")
+        let log = unsafe UIAccessibility.shouldDifferentiateWithoutColor ? "LOG  " : ""
+        #expect(output.textLayout.textStorage.string == "\(log)first\n‹  42\n\(log)later\n")
     }
 
     @Test
@@ -1516,7 +1522,7 @@ struct ParentContainerTests {
         output.filter = "loaded 3"
         output.apply(.inserted(context.console.messages))
         output.layoutIfNeeded()
-        #expect(output.textLayout.textStorage.string == "LOG  Loaded 3 items (75%) 0 -16 NaN 1e-7 done\n")
+        #expect(output.textLayout.textStorage.string.hasSuffix("Loaded 3 items (75%) 0 -16 NaN 1e-7 done\n"))
         context.apply(.messageAdded(.init(
             source: .init(rawValue: "javascript"), level: .init(rawValue: "error"),
             text: "Unhandled Promise Rejection",
@@ -1537,11 +1543,12 @@ struct ParentContainerTests {
         }
         output.apply(.inserted(context.console.messages))
         output.layoutIfNeeded()
-        #expect(output.textLayout.textStorage.string == "▸ LOG  before\n▸ LOG  after\n")
+        let prefix = unsafe UIAccessibility.shouldDifferentiateWithoutColor ? "▸ LOG  " : "▸ "
+        #expect(output.textLayout.textStorage.string == "\(prefix)before\n\(prefix)after\n")
 
         output.filter = "before"
         output.layoutIfNeeded()
-        #expect(output.textLayout.textStorage.string == "▸ LOG  before\n")
+        #expect(output.textLayout.textStorage.string == "\(prefix)before\n")
     }
 
     @Test
@@ -1659,6 +1666,74 @@ struct ParentContainerTests {
         let releases = await backend.waitForRecordedCommands(domain: "Runtime", method: "releaseObject", count: 4)
         let ids = releases.compactMap { $0.payload.cast(as: Runtime.ReleaseObjectPayload.self)?.id }
         #expect(Set(ids) == Set([.init("prototype"), .init("hidden"), .init("sym"), .init("class-prototype")]))
+    }
+
+    @Test
+    func consoleSelectsWrappedTextAndKeepsTheRangeWhenLogsArrive() throws {
+        let context = makeContext()
+        let output = ConsoleOutputView(frame: CGRect(x: 0, y: 0, width: 190, height: 250))
+        let prefix = String(repeating: "One two ", count: 5)
+        let sample = "選択👩🏽‍💻\nnext"
+        context.apply(.messageAdded(.init(
+            source: .init(rawValue: "console-api"), level: .init(rawValue: "warning"), text: prefix + sample + " line"
+        )))
+        output.apply(.inserted(context.console.messages))
+        output.layoutIfNeeded()
+        let viewport = try #require(output.subviews.compactMap { $0 as? WebInspectorTextViewport }.first)
+        let label = try #require((output.accessibilityElements?.first as? WebInspectorTextFragmentView))
+        #expect(label.leadingBar?.color == .systemOrange)
+        #expect(label.accessibilityLabel?.contains("WARNING") == true)
+        let storage = output.textLayout.textStorage.string as NSString
+        let range = storage.range(of: sample)
+        let start = try #require(viewport.position(from: viewport.beginningOfDocument, offset: range.location))
+        let end = try #require(viewport.position(from: start, offset: range.length))
+        let selection = try #require(viewport.textRange(from: start, to: end))
+        viewport.selectedTextRange = selection
+        let rects = viewport.selectionRects(for: selection)
+        let first = try #require(rects.first?.rect)
+        #expect(rects.count >= 2)
+        let hit = try #require(viewport.closestPosition(to: CGPoint(x: first.minX + 1, y: first.midY)))
+        #expect(viewport.offset(from: start, to: hit) == 0)
+        let emoji = try #require(viewport.position(from: start, offset: 2))
+        let emojiRange = try #require(viewport.characterRange(byExtending: emoji, in: .right))
+        let rect = viewport.firstRect(for: emojiRange)
+        let trailing = try #require(viewport.characterRange(at: CGPoint(x: rect.maxX - 1, y: rect.midY)))
+        #expect(viewport.text(in: trailing) == "👩🏽‍💻")
+        #expect(viewport.canPerformAction(#selector(UIResponderStandardEditActions.copy(_:)), withSender: nil))
+        output.append(.init(text: String(repeating: "new output\n", count: 50), level: "‹"))
+        output.layoutIfNeeded()
+        let preserved = try #require(viewport.selectedTextRange)
+        #expect(viewport.text(in: preserved) == sample)
+        #expect(output.contentOffset.y == 0)
+        output.filter = "absent"
+        output.layoutIfNeeded()
+        #expect(!viewport.hasSelection)
+    }
+
+    @Test
+    func consolePositionsHandlesForRTLTextInsideADebugMessage() throws {
+        let context = makeContext()
+        let output = ConsoleOutputView(frame: CGRect(x: 0, y: 0, width: 320, height: 180))
+        context.apply(.messageAdded(.init(
+            source: .init(rawValue: "console-api"), level: .init(rawValue: "debug"), text: "Message שלום end"
+        )))
+        output.apply(.inserted(context.console.messages))
+        output.layoutIfNeeded()
+        let viewport = try #require(output.subviews.compactMap { $0 as? WebInspectorTextViewport }.first)
+        let fragment = try #require(output.accessibilityElements?.first as? WebInspectorTextFragmentView)
+        #expect(fragment.leadingBar?.color == .systemPurple)
+        let range = (output.textLayout.textStorage.string as NSString).range(of: "שלום")
+        let start = try #require(viewport.position(from: viewport.beginningOfDocument, offset: range.location))
+        let end = try #require(viewport.position(from: start, offset: range.length))
+        let selection = try #require(viewport.textRange(from: start, to: end))
+        let rects = viewport.selectionRects(for: selection)
+        #expect(rects.contains { $0.containsStart && $0.writingDirection == .rightToLeft })
+        #expect(rects.contains { $0.containsEnd && $0.writingDirection == .rightToLeft })
+        let left = try #require(viewport.position(within: selection, farthestIn: .left))
+        #expect(viewport.offset(from: left, to: end) == 0)
+        let middle = try #require(viewport.position(from: start, offset: 2))
+        let character = try #require(viewport.characterRange(byExtending: middle, in: .left))
+        #expect(viewport.text(in: character) == "ו")
     }
 
     @Test

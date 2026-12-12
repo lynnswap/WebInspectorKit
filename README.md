@@ -95,9 +95,15 @@ tab when you include DOM.
 let controller = WebInspectorViewController(tabs: [.console, .network])
 ```
 
-In Console, tap Search to filter by message text, level, or source URL. Touch
-and hold a message to copy it. Scroll up to read earlier output and return to
-the bottom to follow new messages.
+In Console, the line along each message shows its level. Errors are red,
+warnings are orange, informational messages are blue, debug messages are
+purple, and normal logs are gray. Enable Differentiate Without Color in
+Accessibility settings to show level names too.
+
+Tap Search to filter by message text, level, or source URL. Touch
+and hold text, then drag the selection handles to copy part of a message
+or several lines. Scroll up to read earlier output and return to the bottom
+to follow new messages.
 
 Tap a line marked ▸ to inspect its objects. Console requests properties or
 collection entries when you open an object. Values can change after the
