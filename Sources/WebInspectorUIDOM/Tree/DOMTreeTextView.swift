@@ -85,7 +85,6 @@ final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegat
     private var pendingDOMTreeRenderInvalidationIsInitial = false
     private var pendingDOMTreeRenderInvalidationRequiresRoute = false
     private var domTreeRenderInvalidationTask: Task<Void, Never>?
-    private var lastObservedTreeContent: DOMTreeTextView.ObservedContent?
     private var lastRoutedSelectedNodeID: DOMNode.ID?
     private var isRenderingActive = false
     private var selectionReconciliationState = SelectionReconciliationState()
@@ -504,7 +503,7 @@ final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegat
     }
 
     func clampedTextRange(_ range: NSRange) -> NSRange {
-        let length = (documentText as NSString).length
+        let length = textDocument.utf16Length
         let lower = min(max(0, range.location), length)
         let upper = min(max(lower, range.location + range.length), length)
         return NSRange(location: lower, length: upper - lower)
@@ -763,17 +762,7 @@ final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegat
         prepareSelectionForRendering()
         startRowRenderBuild(
             resetFragments: isInitial || invalidation.requiresFragmentReset || didResetLocalDocumentState,
-            previousRows: rows,
-            previousText: documentText,
-            shouldApply: { [weak self] result in
-                guard let self else {
-                    return false
-                }
-                let nextTreeContent = result.observedContent
-                let treeChanged = isInitial || self.lastObservedTreeContent != nextTreeContent
-                self.lastObservedTreeContent = nextTreeContent
-                return treeChanged
-            }
+            isInitial: isInitial
         )
     }
 
@@ -864,7 +853,7 @@ final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegat
             pageHighlightClearOwnedByDOMReset: pageHighlightClearOwnedByDOMReset
         )
         if previousOpenState != expansionState.snapshot || selectedNodeNeedsRowReload() {
-            reloadTree(resetFragments: false)
+            reloadTree()
             return
         }
         updateContentDecorations()
@@ -872,7 +861,7 @@ final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegat
         reconcilePageSelectionHighlightIntentIfNeeded()
     }
 
-    private func reloadTree(resetFragments: Bool) {
+    private func reloadTree() {
         guard isRenderingActive else {
             let invalidation = DOMTreeRenderInvalidation.initial(snapshot: currentTreeSnapshot)
             mergePendingDOMTreeRenderInvalidation(invalidation)
@@ -880,36 +869,20 @@ final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegat
             return
         }
         let didResetLocalDocumentState = resetLocalDocumentStateIfNeeded()
-        let previousRows = rows
-        let previousText = documentText
-        let shouldResetFragments = resetFragments || didResetLocalDocumentState
-        if shouldResetFragments {
+        if didResetLocalDocumentState {
             rowRenderBuildCoordinator.removeCachedMarkup(keepingCapacity: true)
         }
         prepareSelectionForRendering()
 #if DEBUG
         performanceCounters.buildRowRenderPlanCallCount += 1
 #endif
-        startRowRenderBuild(
-            resetFragments: shouldResetFragments,
-            previousRows: previousRows,
-            previousText: previousText
-        )
+        startRowRenderBuild(resetFragments: didResetLocalDocumentState)
     }
 
-    private func startRowRenderBuild(
-        resetFragments: Bool,
-        previousRows: [DOMTreeRowRenderPlan],
-        previousText: String,
-        shouldApply: (@MainActor (DOMTreeTextView.RowRenderBuildResult) -> Bool)? = nil
-    ) {
-        guard isRenderingActive else {
-            return
-        }
+    private func startRowRenderBuild(resetFragments: Bool, isInitial: Bool = false) {
         rowRenderBuildCoordinator.startBuild(
-            previousRowCapacity: rows.count,
-            previousTextCapacity: documentText.count,
-            isCurrentBuild: { [weak self] request, result in
+            previousIndex: rowIndex,
+            isCurrentBuild: { [weak self] request in
                 guard let self else {
                     return false
                 }
@@ -924,23 +897,17 @@ final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegat
                     )
                     return false
                 }
-                _ = result
                 return expansionState.snapshot == request.expansionState
             },
-            shouldApply: shouldApply,
             apply: { [weak self] buildResult in
                 guard let self else {
                     return
                 }
-                guard isRenderingActive else {
+                guard isInitial || buildResult.edit != nil else {
+                    updateContentDecorations()
                     return
                 }
-                applyRowRenderBuildResult(
-                    buildResult,
-                    resetFragments: resetFragments,
-                    previousRows: previousRows,
-                    previousText: previousText
-                )
+                applyRowRenderBuildResult(buildResult, resetFragments: resetFragments)
             },
             didFinish: { [weak self] in
                 self?.revealPendingSelectedNodeIfPossible()
@@ -951,25 +918,16 @@ final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegat
 
     private func applyRowRenderBuildResult(
         _ buildResult: DOMTreeTextView.RowRenderBuildResult,
-        resetFragments: Bool,
-        previousRows: [DOMTreeRowRenderPlan],
-        previousText: String
+        resetFragments: Bool
     ) {
-        lastObservedTreeContent = buildResult.observedContent
-        let nextRows = buildResult.rows
-        let nextText = buildResult.text
         if resetFragments {
             resetTextFragmentViews()
-            replaceRowDocument(rows: nextRows)
-        } else {
-            updateRowDocumentIncrementally(
-                previousRows: previousRows,
-                previousText: previousText,
-                nextRows: nextRows,
-                nextText: nextText
-            )
         }
-        rowRenderBuildCoordinator.pruneCachedMarkup(keeping: rowIndex.visibleNodeIDs)
+        if !resetFragments, !rows.isEmpty, !buildResult.rowIndex.rows.isEmpty, let edit = buildResult.edit {
+            applyRowEdit(edit, rowIndex: buildResult.rowIndex)
+        } else {
+            replaceRowDocument(buildResult.rowIndex)
+        }
         reconcileMultiSelectionAfterReload()
         clampTextSelectionAfterTextChange()
         maxLineDisplayColumnCount = buildResult.maxLineDisplayColumnCount
@@ -1051,7 +1009,7 @@ final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegat
                 continue
             }
             if ancestor.kind != .document || currentTreeSnapshot.parent(of: ancestor.id) != nil {
-                expansionState.setIsOpen(true, for: ancestor.id)
+                expansionState.openAncestor(ancestor)
             }
         }
     }
@@ -1104,7 +1062,7 @@ final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegat
 
     private func toggle(row: DOMTreeRowRenderPlan) {
         expansionState.setIsOpen(!row.isOpen, for: row.nodeID)
-        reloadTree(resetFragments: false)
+        reloadTree()
     }
 
     @discardableResult
@@ -1583,161 +1541,58 @@ final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegat
     }
 
     private func reapplyTextAttributes() {
-        replaceRowDocument(rows: rows)
+        replaceRowDocument(rowIndex)
         setNeedsDisplayForVisibleTextFragments()
     }
 
-    private func replaceRowDocument(rows: [DOMTreeRowRenderPlan]) {
+    private func replaceRowDocument(_ index: DOMTreeRowIndex) {
 #if DEBUG
         performanceCounters.replaceRowDocumentCallCount += 1
 #endif
         textDocument.replaceDocument(
-            with: attributedDocumentText(for: rows),
-            rows: rows
+            with: attributedDocumentText(for: index.rows),
+            rowIndex: index
         )
         invalidateTextLayout()
     }
 
-    private func updateRowDocumentIncrementally(
-        previousRows: [DOMTreeRowRenderPlan],
-        previousText: String,
-        nextRows: [DOMTreeRowRenderPlan],
-        nextText: String
-    ) {
-        guard !previousText.isEmpty, !nextText.isEmpty else {
-            replaceRowDocument(rows: nextRows)
-            return
-        }
-        guard let diff = rowDiff(previousRows: previousRows, nextRows: nextRows) else {
-            textDocument.replaceDocument(
-                with: attributedDocumentText(for: nextRows),
-                rows: nextRows
-            )
-            return
-        }
-
-        let edit = textEdit(
-            previousRows: previousRows,
-            previousText: previousText,
-            nextRows: nextRows,
-            diff: diff
-        )
-        let replacement = attributedReplacementText(nextRows: nextRows, diff: diff)
-        textDocument.replaceCharacters(in: edit.range, with: replacement, rows: nextRows)
+    private func applyRowEdit(_ edit: RowEdit, rowIndex: DOMTreeRowIndex) {
+        let range = edit.previousTextRange
+        let changedRows = rowIndex.rows[edit.replacementRows]
+        let replacement = attributedReplacementText(changedRows, totalRows: rowIndex.rows.count)
+        textDocument.replaceCharacters(in: range, with: replacement, rowIndex: rowIndex)
 #if DEBUG
         performanceCounters.incrementalRowDocumentEditCallCount += 1
 #endif
 
-        let editedLength = max(edit.range.length, replacement.length)
-        invalidateTextLayout(for: NSRange(location: edit.range.location, length: editedLength))
-        let changedRows = Array(nextRows[diff.nextStart..<diff.nextEnd])
-        if edit.range.length > 0 || replacement.length > 0 {
-            setNeedsDisplayForTextRanges(changedRows.map(\.documentRange))
+        let editedLength = max(range.length, replacement.length)
+        invalidateTextLayout(for: NSRange(location: range.location, length: editedLength))
+        if let first = changedRows.first, let last = changedRows.last {
+            setNeedsDisplayForTextRanges([NSUnionRange(first.documentRange, last.documentRange)])
         }
-    }
-
-    private func rowDiff(
-        previousRows: [DOMTreeRowRenderPlan],
-        nextRows: [DOMTreeRowRenderPlan]
-    ) -> DOMTreeTextView.RowDiff? {
-        var prefix = 0
-        while prefix < previousRows.count,
-              prefix < nextRows.count,
-              previousRows[prefix].hasSameRenderedContent(as: nextRows[prefix]) {
-            prefix += 1
-        }
-
-        var previousSuffix = previousRows.count
-        var nextSuffix = nextRows.count
-        while previousSuffix > prefix,
-              nextSuffix > prefix,
-              previousRows[previousSuffix - 1].hasSameRenderedContent(as: nextRows[nextSuffix - 1]) {
-            previousSuffix -= 1
-            nextSuffix -= 1
-        }
-
-        guard prefix != previousRows.count || prefix != nextRows.count else {
-            return nil
-        }
-        return DOMTreeTextView.RowDiff(
-            previousStart: prefix,
-            previousEnd: previousSuffix,
-            nextStart: prefix,
-            nextEnd: nextSuffix
-        )
-    }
-
-    private func textEdit(
-        previousRows: [DOMTreeRowRenderPlan],
-        previousText: String,
-        nextRows: [DOMTreeRowRenderPlan],
-        diff: DOMTreeTextView.RowDiff
-    ) -> (range: NSRange, replacement: String) {
-        let previousLength = (previousText as NSString).length
-        let location: Int
-        let length: Int
-        if diff.previousStart == 0 {
-            location = 0
-            if diff.previousEnd == previousRows.count {
-                length = previousLength
-            } else {
-                length = previousRows[diff.previousEnd].documentRange.location
-            }
-        } else {
-            let previousRow = previousRows[diff.previousStart - 1]
-            location = previousRow.documentRange.location + previousRow.documentRange.length
-            if diff.previousEnd == previousRows.count {
-                length = previousLength - location
-            } else {
-                length = previousRows[diff.previousEnd].documentRange.location - location
-            }
-        }
-
-        let replacementRows = nextRows[diff.nextStart..<diff.nextEnd].map(\.text).joined(separator: "\n")
-        let replacement: String
-        if diff.nextStart == 0 {
-            replacement = replacementRows + (diff.nextEnd < nextRows.count && !replacementRows.isEmpty ? "\n" : "")
-        } else if replacementRows.isEmpty {
-            replacement = diff.nextEnd < nextRows.count ? "\n" : ""
-        } else {
-            replacement = "\n" + replacementRows + (diff.nextEnd < nextRows.count ? "\n" : "")
-        }
-        return (NSRange(location: location, length: length), replacement)
     }
 
     private func attributedDocumentText(for rows: [DOMTreeRowRenderPlan]) -> NSAttributedString {
         guard !rows.isEmpty else {
             return NSAttributedString(string: "\n", attributes: baseTextAttributes())
         }
-        let attributedText = NSMutableAttributedString()
-        for (index, row) in rows.enumerated() {
-            if index > 0 {
-                attributedText.append(NSAttributedString(string: "\n", attributes: baseTextAttributes()))
-            }
-            attributedText.append(attributedRowText(for: row))
-        }
-        return attributedText
+        return attributedReplacementText(rows[...], totalRows: rows.count)
     }
 
     private func attributedReplacementText(
-        nextRows: [DOMTreeRowRenderPlan],
-        diff: DOMTreeTextView.RowDiff
+        _ replacementRows: ArraySlice<DOMTreeRowRenderPlan>,
+        totalRows: Int
     ) -> NSAttributedString {
-        let replacementRows = Array(nextRows[diff.nextStart..<diff.nextEnd])
         let attributedText = NSMutableAttributedString()
-        if diff.nextStart > 0, !replacementRows.isEmpty {
-            attributedText.append(NSAttributedString(string: "\n", attributes: baseTextAttributes()))
-        }
-        for (index, row) in replacementRows.enumerated() {
+        let newline = NSAttributedString(string: "\n", attributes: baseTextAttributes())
+        for index in replacementRows.indices {
             if index > 0 {
-                attributedText.append(NSAttributedString(string: "\n", attributes: baseTextAttributes()))
+                attributedText.append(newline)
             }
-            attributedText.append(attributedRowText(for: row))
+            attributedText.append(attributedRowText(for: replacementRows[index]))
         }
-        if diff.nextEnd < nextRows.count, !replacementRows.isEmpty {
-            attributedText.append(NSAttributedString(string: "\n", attributes: baseTextAttributes()))
-        } else if replacementRows.isEmpty, diff.nextStart > 0, diff.nextEnd < nextRows.count {
-            attributedText.append(NSAttributedString(string: "\n", attributes: baseTextAttributes()))
+        if replacementRows.endIndex > 0, replacementRows.endIndex < totalRows {
+            attributedText.append(newline)
         }
         return attributedText
     }
@@ -2267,6 +2122,7 @@ final class DOMTreeTextView: UIScrollView, UITextInput, UITextInteractionDelegat
     private func revealPendingSelectedNodeIfPossible() {
         guard isRenderingActive,
               let selectedNodeID = selectionRevealState.pendingSelectedNodeID,
+              !pendingDOMTreeRenderInvalidationRequiresRoute,
               !rowRenderBuildCoordinator.hasCurrentBuild,
               let row = rowIndex.row(for: selectedNodeID),
               bounds.width > 0,
@@ -2492,7 +2348,7 @@ extension DOMTreeTextView {
     }
 
     private var documentTextUTF16Length: Int {
-        (documentText as NSString).length
+        textDocument.utf16Length
     }
 
     private func setSelectedTextRange(_ range: UITextRange?) {

@@ -22,8 +22,15 @@ extension DOMTreeTextView {
             states
         }
 
-        func isOpen(_ nodeID: DOMNode.ID) -> Bool? {
-            states[nodeID]
+        nonisolated static func isOpenByDefault(_ displayName: String) -> Bool {
+            let name = displayName.lowercased()
+            return name == "html" || name == "body"
+        }
+
+        func openAncestor(_ node: DOMTreeSnapshot.Node) {
+            if !(states[node.id] ?? Self.isOpenByDefault(node.displayName)) {
+                states[node.id] = true
+            }
         }
 
         func setIsOpen(_ isOpen: Bool, for nodeID: DOMNode.ID) {
@@ -35,44 +42,6 @@ extension DOMTreeTextView {
                 return
             }
             states.removeAll(keepingCapacity: true)
-        }
-    }
-}
-
-extension DOMTreeTextView {
-    struct ObservedLine: Equatable, Sendable {
-        var nodeID: DOMNode.ID
-        var depth: Int
-        var text: String
-        var tokens: [DOMTreeTextView.Token]
-        var displayColumnCount: Int
-        var hasDisclosure: Bool
-        var isOpen: Bool
-        var isClosingTag: Bool
-
-        init(_ row: DOMTreeRowRenderPlan) {
-            nodeID = row.nodeID
-            depth = row.depth
-            text = row.text
-            tokens = row.tokens
-            displayColumnCount = row.displayColumnCount
-            hasDisclosure = row.hasDisclosure
-            isOpen = row.isOpen
-            isClosingTag = row.isClosingTag
-        }
-    }
-}
-
-extension DOMTreeTextView {
-    struct ObservedContent: Equatable, Sendable {
-        var lines: [DOMTreeTextView.ObservedLine]
-        var text: String
-        var maxLineDisplayColumnCount: Int
-
-        init(_ buildResult: (rows: [DOMTreeRowRenderPlan], text: String, maxLineDisplayColumnCount: Int)) {
-            lines = buildResult.rows.map(DOMTreeTextView.ObservedLine.init)
-            text = buildResult.text
-            maxLineDisplayColumnCount = buildResult.maxLineDisplayColumnCount
         }
     }
 }
@@ -290,11 +259,35 @@ extension DOMTreeTextView {
 }
 
 extension DOMTreeTextView {
-    struct RowDiff: Sendable {
-        let previousStart: Int
-        let previousEnd: Int
-        let nextStart: Int
-        let nextEnd: Int
+    struct RowEdit: Sendable {
+        let previousTextRange: NSRange
+        let replacementRows: Range<Int>
+
+        init?(previous: [DOMTreeRowRenderPlan], next: [DOMTreeRowRenderPlan]) {
+            var prefix = 0
+            while prefix < previous.count, prefix < next.count,
+                  previous[prefix].hasSameRenderedContent(as: next[prefix]) {
+                prefix += 1
+            }
+            guard prefix != previous.count || prefix != next.count else {
+                return nil
+            }
+            var previousEnd = previous.count
+            var nextEnd = next.count
+            while previousEnd > prefix, nextEnd > prefix,
+                  previous[previousEnd - 1].hasSameRenderedContent(as: next[nextEnd - 1]) {
+                previousEnd -= 1
+                nextEnd -= 1
+            }
+
+            // Include the separators on both sides so an insertion or deletion also joins its neighbors.
+            let start = prefix == 0 ? 0 : NSMaxRange(previous[prefix - 1].documentRange)
+            let end = previousEnd < previous.count
+                ? previous[previousEnd].documentRange.location
+                : previous.last.map { NSMaxRange($0.documentRange) } ?? 0
+            previousTextRange = NSRange(location: start, length: end - start)
+            replacementRows = prefix..<nextEnd
+        }
     }
 }
 
