@@ -121,6 +121,13 @@ func transportCommandBackendDecodesDOMRequestNodeResult() async throws {
 }
 
 @Test
+func outOfRangeNodeIdentifierFailsDecoding() {
+    #expect(throws: DecodingError.self) {
+        try DOM.RequestNodePayload.decodeResult(from: Data(#"{"nodeId":1e40}"#.utf8), targetScope: nil)
+    }
+}
+
+@Test
 func transportCommandBackendPreservesDOMRequestChildNodesRecursiveDepth() async throws {
     let backend = FakeTransportBackend()
     let transport = TransportSession(backend: backend, responseTimeout: .milliseconds(750))
@@ -695,7 +702,7 @@ func transportCommandBackendDecodesRuntimePropertiesPreviewAndCollectionEntries(
         transport,
         targetID: entriesCommand.targetIdentifier,
         messageID: try messageID(entriesCommand.message),
-        result: #"{"entries":[{"key":{"type":"string","value":"key","description":"key"},"value":{"type":"object","objectId":"entry-value","description":"entry value"}},{"value":{"type":"number","value":42,"description":"42"}}]}"#
+        result: #"{"entries":[{"key":{"type":"string","value":"key","description":"key"},"value":{"type":"object","objectId":"entry-value","description":"entry value","value":{"items":[true,null,1.5,"end"]}}},{"value":{"type":"number","value":42,"description":"42"}}]}"#
     )
 
     let entries = try await entriesTask.value
@@ -703,6 +710,9 @@ func transportCommandBackendDecodesRuntimePropertiesPreviewAndCollectionEntries(
     #expect(entries[0].key?.value == .string("key"))
     #expect(entries[0].value.id == Runtime.RemoteObject.ID("entry-value"))
     #expect(entries[0].value.description == "entry value")
+    #expect(entries[0].value.value == .object([
+        "items": .array([.bool(true), .null, .number(1.5), .string("end")])
+    ]))
     #expect(entries[1].key == nil)
     #expect(entries[1].value.value == .number(42))
 }

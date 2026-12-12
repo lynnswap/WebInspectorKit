@@ -1,25 +1,21 @@
 import Foundation
 
-extension KeyedDecodingContainer {
-    func decodeStringOrInteger(forKey key: Key) throws -> String {
-        if let string = try? decode(String.self, forKey: key) {
-            return string
+/// WebKit sends some identifiers as either a string or an integer.
+struct ProtocolIdentifier: Decodable {
+    let stringValue: String
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let string = try? container.decode(String.self) {
+            stringValue = string
+        } else {
+            stringValue = String(try container.decode(Int.self))
         }
-        if let integer = try? decode(Int.self, forKey: key) {
-            return String(integer)
-        }
-        if let double = try? decode(Double.self, forKey: key),
-           double.rounded(.towardZero) == double {
-            return String(Int(double))
-        }
-        throw DecodingError.typeMismatch(
-            String.self,
-            .init(
-                codingPath: codingPath + [key],
-                debugDescription: "Expected string or integer identifier."
-            )
-        )
     }
+}
+
+struct DOMNodeIDPayload: Decodable {
+    let nodeId: ProtocolIdentifier
 }
 
 func liveProxyDecode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
