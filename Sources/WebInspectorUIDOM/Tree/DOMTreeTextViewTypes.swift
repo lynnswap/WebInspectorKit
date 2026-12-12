@@ -1,6 +1,7 @@
 #if canImport(UIKit)
 import WebInspectorUIBase
 import WebInspectorDataKit
+import WebInspectorProxyKit
 import Observation
 import UIKit
 
@@ -306,7 +307,7 @@ extension DOMTreeTextView {
         let pseudoType: String?
         let shadowRootType: String?
         let isTemplateContent: Bool
-        let attributes: [DOMNode.Attribute]
+        let attributes: DOM.Attributes
         let childCount: Int
         let hasDisclosure: Bool
         let isOpen: Bool

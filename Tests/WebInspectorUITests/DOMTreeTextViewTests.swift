@@ -1907,10 +1907,6 @@ private func nodeID(_ value: Int) -> DOMNode.ID {
     DOMNode.ID(proxyNodeID(value))
 }
 
-private func attributesDictionary(_ attributes: [DOM.Attribute]) -> [String: String] {
-    Dictionary(uniqueKeysWithValues: attributes.map { ($0.name, $0.value) })
-}
-
 private func documentNode() -> DOM.Node {
     DOM.Node(
         id: proxyNodeID(1),
@@ -1925,7 +1921,6 @@ private func documentNode() -> DOM.Node {
                 nodeName: "HTML",
                 localName: "html",
                 attributes: ["lang": "en"],
-                attributeList: [DOM.Attribute(name: "lang", value: "en")],
                 childNodeCount: 2,
                 children: [
                     DOM.Node(
@@ -2012,8 +2007,7 @@ private func selectionRevealRaceBodyChildren(prefixCount: Int) -> [DOM.Node] {
             nodeType: 1,
             nodeName: "DIV",
             localName: "div",
-            attributes: attributesDictionary(attributes),
-            attributeList: attributes
+            attributes: DOM.Attributes(attributes)
         )
     } + [selectionRevealRaceTargetNode()]
 }
@@ -2025,8 +2019,7 @@ private func selectionRevealRaceTargetNode() -> DOM.Node {
         nodeType: 1,
         nodeName: "DIV",
         localName: "div",
-        attributes: attributesDictionary(attributes),
-        attributeList: attributes
+        attributes: DOM.Attributes(attributes)
     )
 }
 
@@ -2057,8 +2050,7 @@ private func projectedPageDocument() -> DOM.Node {
                                 nodeType: 1,
                                 nodeName: "IFRAME",
                                 localName: "iframe",
-                                attributes: attributesDictionary(iframeAttributes),
-                                attributeList: iframeAttributes,
+                                attributes: DOM.Attributes(iframeAttributes),
                                 childNodeCount: 1,
                                 contentDocument: projectedFrameDocument()
                             ),
@@ -2108,8 +2100,7 @@ private func frameImageNode() -> DOM.Node {
         nodeType: 1,
         nodeName: "IMG",
         localName: "img",
-        attributes: attributesDictionary(attributes),
-        attributeList: attributes
+        attributes: DOM.Attributes(attributes)
     )
 }
 
@@ -2125,8 +2116,7 @@ private func bodyNode(article: DOM.Node) -> DOM.Node {
         nodeType: 1,
         nodeName: "BODY",
         localName: "body",
-        attributes: attributesDictionary(bodyAttributes),
-        attributeList: bodyAttributes,
+        attributes: DOM.Attributes(bodyAttributes),
         childNodeCount: 5,
         children: [
             DOM.Node(
@@ -2134,16 +2124,14 @@ private func bodyNode(article: DOM.Node) -> DOM.Node {
                 nodeType: 1,
                 nodeName: "DIV",
                 localName: "div",
-                attributes: attributesDictionary(divAttributes),
-                attributeList: divAttributes
+                attributes: DOM.Attributes(divAttributes)
             ),
             DOM.Node(
                 id: proxyNodeID(12),
                 nodeType: 1,
                 nodeName: "INPUT",
                 localName: "input",
-                attributes: attributesDictionary(inputAttributes),
-                attributeList: inputAttributes
+                attributes: DOM.Attributes(inputAttributes)
             ),
             article,
             DOM.Node(
@@ -2176,8 +2164,7 @@ private func articleNode() -> DOM.Node {
                 nodeType: 1,
                 nodeName: "SPAN",
                 localName: "span",
-                attributes: attributesDictionary(nestedAttributes),
-                attributeList: nestedAttributes
+                attributes: DOM.Attributes(nestedAttributes)
             ),
         ]
     )

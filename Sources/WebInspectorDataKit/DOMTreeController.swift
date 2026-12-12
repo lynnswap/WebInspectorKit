@@ -41,11 +41,8 @@ public struct DOMTreeSnapshot: Hashable, Sendable {
         /// The base URL associated with the node.
         public let baseURL: String?
 
-        /// Attributes keyed by name.
-        public let attributes: [String: String]
-
-        /// Attributes in protocol order.
-        public let attributeList: [DOMNode.Attribute]
+        /// Attributes in protocol order, also accessible by name.
+        public let attributes: DOM.Attributes
 
         /// The number of regular children reported by WebKit.
         public let childNodeCount: Int
@@ -637,7 +634,6 @@ extension DOMTreeSnapshot {
             documentURL: node.documentURL,
             baseURL: node.baseURL,
             attributes: node.attributes,
-            attributeList: node.attributeList,
             childNodeCount: node.childNodeCount,
             children: children,
             contentDocumentID: node.contentDocument?.id,
@@ -684,7 +680,6 @@ extension DOMTreeSnapshot.Node {
             documentURL: node.documentURL,
             baseURL: node.baseURL,
             attributes: node.attributes,
-            attributeList: node.attributeList,
             childNodeCount: node.childNodeCount,
             children: children,
             contentDocumentID: node.contentDocument?.id,

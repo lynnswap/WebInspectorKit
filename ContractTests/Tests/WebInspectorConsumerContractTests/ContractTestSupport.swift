@@ -166,11 +166,7 @@ final class ContractDataKitActor {
                     nodeType: 1,
                     nodeName: "MAIN",
                     localName: "main",
-                    attributes: ["data-second": "2", "data-contract": "dom"],
-                    attributeList: [
-                        DOM.Attribute(name: "data-contract", value: "dom"),
-                        DOM.Attribute(name: "data-second", value: "2"),
-                    ]
+                    attributes: ["data-contract": "dom", "data-second": "2"]
                 ),
             ]),
             target: target
@@ -184,7 +180,7 @@ final class ContractDataKitActor {
         }
         let child = try #require(children.first)
         #expect(context.dom.node(for: child.id) === child)
-        #expect(child.attributeList.map(\.name) == ["data-contract", "data-second"])
+        #expect(child.attributes.map(\.name) == ["data-contract", "data-second"])
 
         #expect(treeController.snapshot.selectorPath(for: child.id) == "main")
         #expect(try context.dom.selectorPath(for: child) == "main")

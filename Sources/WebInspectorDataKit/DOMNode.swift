@@ -73,21 +73,6 @@ public final class DOMNode: WebInspectorModel {
         public static let notation = Kind(rawValue: 12)
     }
 
-    /// A DOM element attribute.
-    public struct Attribute: Hashable, Sendable {
-        /// The attribute name.
-        public let name: String
-
-        /// The attribute value.
-        public let value: String
-
-        /// Creates an attribute value.
-        public init(name: String, value: String) {
-            self.name = name
-            self.value = value
-        }
-    }
-
     /// Text formats available for copying a DOM node.
     public enum CopyTextKind: Hashable, Sendable {
         /// Serialized outer HTML.
@@ -138,11 +123,8 @@ public final class DOMNode: WebInspectorModel {
     /// The base URL associated with the node.
     public private(set) var baseURL: String?
 
-    /// Attributes keyed by name.
-    public private(set) var attributes: [String: String]
-
-    /// Attributes in protocol order.
-    public private(set) var attributeList: [Attribute]
+    /// Attributes in protocol order, also accessible by name.
+    public private(set) var attributes: DOM.Attributes
 
     /// The number of regular children reported by WebKit.
     public private(set) var childNodeCount: Int
@@ -192,7 +174,6 @@ public final class DOMNode: WebInspectorModel {
         documentURL = node.documentURL
         baseURL = node.baseURL
         attributes = node.attributes
-        attributeList = node.attributeList.map(Attribute.init)
         childNodeCount = node.childNodeCount
         children = .unrequested(count: node.childNodeCount)
         contentDocument = nil
@@ -215,7 +196,6 @@ public final class DOMNode: WebInspectorModel {
         documentURL = node.documentURL
         baseURL = node.baseURL
         attributes = node.attributes
-        attributeList = node.attributeList.map(Attribute.init)
         childNodeCount = node.childNodeCount
         pseudoType = node.pseudoType
         shadowRootType = node.shadowRootType
@@ -240,16 +220,10 @@ public final class DOMNode: WebInspectorModel {
 
     func setAttribute(name: String, value: String) {
         attributes[name] = value
-        if let index = attributeList.firstIndex(where: { $0.name == name }) {
-            attributeList[index] = Attribute(name: name, value: value)
-        } else {
-            attributeList.append(Attribute(name: name, value: value))
-        }
     }
 
     func removeAttribute(name: String) {
         attributes[name] = nil
-        attributeList.removeAll { $0.name == name }
     }
 
     func setNodeValue(_ value: String) {
@@ -338,11 +312,5 @@ public final class DOMNode: WebInspectorModel {
             + otherPseudoElements
             + [afterPseudoElement]
             .compactMap { $0 }
-    }
-}
-
-extension DOMNode.Attribute {
-    init(_ attribute: DOM.Attribute) {
-        self.init(name: attribute.name, value: attribute.value)
     }
 }

@@ -33,8 +33,8 @@ private final class DataKitImportOnlyConsumer {
 
         _ = context.state
         _ = context.dom.rootNode?.children
-        _ = context.dom.selectedNode?.attributes
-        _ = context.dom.selectedNode?.attributeList.first?.name
+        _ = context.dom.selectedNode?.attributes["class"]
+        _ = context.dom.selectedNode?.attributes.first?.name
         _ = context.dom.selectedNode?.elementStyles?.sections.first?.rule?.selectorText
         _ = context.dom.selectedNode?.elementStyles?.sections.first?.style.properties.first?.name
         _ = context.dom.selectedNode?.elementStyles?.computedProperties.first?.value
@@ -43,7 +43,7 @@ private final class DataKitImportOnlyConsumer {
         let treeController = context.dom.treeController()
         let treeSnapshot: DOMTreeSnapshot = treeController.snapshot
         _ = treeSnapshot.rootNodeID
-        _ = treeSnapshot.nodesByID.values.first?.attributeList.first?.value
+        _ = treeSnapshot.nodesByID.values.first?.attributes.first?.value
         _ = treeSnapshot.rootNodeID.map { treeSnapshot.selectorPath(for: $0) }
         _ = treeSnapshot.rootNodeID.map { treeSnapshot.xPath(for: $0) }
         _ = treeController.revision

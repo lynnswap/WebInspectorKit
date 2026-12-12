@@ -17,6 +17,46 @@ public enum DOM {
         }
     }
 
+    /// The attributes of a node in the order reported by WebKit.
+    public struct Attributes: RandomAccessCollection, ExpressibleByDictionaryLiteral, Hashable, Sendable {
+        private var elements: [Attribute]
+
+        /// Creates a collection in the given order.
+        public init(_ attributes: [Attribute]) {
+            elements = attributes
+        }
+
+        /// Creates attributes in the order they appear in the literal.
+        public init(dictionaryLiteral elements: (String, String)...) {
+            self.elements = elements.map { Attribute(name: $0.0, value: $0.1) }
+        }
+
+        public var startIndex: Int { elements.startIndex }
+        public var endIndex: Int { elements.endIndex }
+
+        /// The attribute at the given position.
+        public subscript(position: Int) -> Attribute { elements[position] }
+
+        /// The first value with this name, or nil if the name is absent.
+        /// Assigning a value updates the first match or appends a new attribute.
+        /// Assigning `nil` removes all matches. Lookup and mutation take linear time.
+        public subscript(name: String) -> String? {
+            get { elements.first { $0.name == name }?.value }
+            set {
+                guard let newValue else {
+                    elements.removeAll { $0.name == name }
+                    return
+                }
+                let attribute = Attribute(name: name, value: newValue)
+                if let index = elements.firstIndex(where: { $0.name == name }) {
+                    elements[index] = attribute
+                } else {
+                    elements.append(attribute)
+                }
+            }
+        }
+    }
+
     /// A target-scoped client for DOM commands and events.
     public struct Client: Sendable {
         package let context: DomainClientContext
@@ -50,7 +90,7 @@ public enum DOM {
         }
 
         /// Returns the current attributes for a node.
-        public func attributes(of id: Node.ID) async throws -> [Attribute] {
+        public func attributes(of id: Node.ID) async throws -> Attributes {
             try await context.dispatch(GetAttributesPayload(id: id))
         }
 
@@ -282,11 +322,8 @@ public enum DOM {
         /// The base URL associated with the node.
         public let baseURL: String?
 
-        /// Attributes keyed by name.
-        public var attributes: [String: String]
-
-        /// Attributes in protocol order.
-        public var attributeList: [DOM.Attribute]
+        /// Attributes in protocol order, also accessible by name.
+        public var attributes: Attributes
 
         /// The number of regular children reported by WebKit.
         public var childNodeCount: Int
@@ -331,8 +368,7 @@ public enum DOM {
             frameID: FrameID? = nil,
             documentURL: String? = nil,
             baseURL: String? = nil,
-            attributes: [String: String] = [:],
-            attributeList: [DOM.Attribute]? = nil,
+            attributes: Attributes = [:],
             childNodeCount: Int = 0,
             children: [Node]? = nil,
             contentDocument: Node? = nil,
@@ -353,7 +389,6 @@ public enum DOM {
             self.documentURL = documentURL
             self.baseURL = baseURL
             self.attributes = attributes
-            self.attributeList = attributeList ?? attributes.map { DOM.Attribute(name: $0.key, value: $0.value) }
             self.childNodeCount = childNodeCount
             self.children = children
             self.shadowRoots = shadowRoots

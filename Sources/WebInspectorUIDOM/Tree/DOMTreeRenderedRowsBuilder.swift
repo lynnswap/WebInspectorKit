@@ -304,7 +304,7 @@ extension DOMTreeTextView {
         let nodeName: String
         let localName: String
         let nodeValue: String
-        let attributes: [DOMNode.Attribute]
+        let attributes: DOM.Attributes
         let pseudoType: String?
         let shadowRootType: String?
         let regularChildKnownCount: Int
@@ -316,7 +316,7 @@ extension DOMTreeTextView {
             nodeName = node.nodeName
             localName = node.localName
             nodeValue = node.nodeValue
-            attributes = node.attributeList
+            attributes = node.attributes
             pseudoType = node.pseudoType?.domTreeDisplayName
             shadowRootType = node.shadowRootType?.domTreeDisplayName
             regularChildKnownCount = node.childNodeCount

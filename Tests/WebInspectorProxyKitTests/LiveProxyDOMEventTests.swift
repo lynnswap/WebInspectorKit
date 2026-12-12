@@ -236,9 +236,7 @@ func transportBackendProjectsFrameDOMEventsBeforePageTopologyAndRoutesScopedComm
         messageID: try messageID(frameAttributes.message),
         result: #"{"attributes":["class","frame-card"]}"#
     )
-    #expect(try await frameAttributesTask.value == [
-        DOM.Attribute(name: "class", value: "frame-card"),
-    ])
+    #expect(try await frameAttributesTask.value == ["class": "frame-card"])
 
     let frameSetAttributeTask = Task {
         try await target.dom.setAttributeValue(frameNodeID, name: "class", value: "frame-card selected")

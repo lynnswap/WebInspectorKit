@@ -148,6 +148,13 @@ func transportCommandBackendPreservesDOMRequestChildNodesRecursiveDepth() async 
 }
 
 @Test
+func incompleteDOMAttributePairFailsDecoding() {
+    #expect(throws: DecodingError.self) {
+        try DOM.GetAttributesPayload.decodeResult(from: Data(#"{"attributes":["class"]}"#.utf8), targetScope: nil)
+    }
+}
+
+@Test
 func transportCommandBackendEncodesDOMEditingCommandsAndDecodesAttributes() async throws {
     let backend = FakeTransportBackend()
     let transport = TransportSession(backend: backend, responseTimeout: .milliseconds(750))
@@ -166,10 +173,7 @@ func transportCommandBackendEncodesDOMEditingCommandsAndDecodesAttributes() asyn
         messageID: try messageID(attributes.message),
         result: #"{"attributes":["class","card","data-id","42"]}"#
     )
-    #expect(try await attributesTask.value == [
-        DOM.Attribute(name: "class", value: "card"),
-        DOM.Attribute(name: "data-id", value: "42"),
-    ])
+    #expect(try await attributesTask.value == ["class": "card", "data-id": "42"])
 
     let setAttributeTask = Task {
         try await target.dom.setAttributeValue(DOM.Node.ID("42"), name: "class", value: "card selected")
@@ -328,7 +332,7 @@ func transportCommandBackendDecodesDOMDocumentResult() async throws {
         transport,
         targetID: sent.targetIdentifier,
         messageID: try messageID(sent.message),
-        result: ##"{"root":{"nodeId":1,"nodeType":9,"nodeName":"#document","localName":"","nodeValue":"","frameId":"main-frame","documentURL":"https://example.test/","baseURL":"https://example.test/","childNodeCount":1,"children":[{"nodeId":2,"nodeType":1,"nodeName":"HTML","localName":"html","nodeValue":"","attributes":["lang","en"],"childNodeCount":0}]}}"##
+        result: ##"{"root":{"nodeId":1,"nodeType":9,"nodeName":"#document","localName":"","nodeValue":"","frameId":"main-frame","documentURL":"https://example.test/","baseURL":"https://example.test/","childNodeCount":1,"children":[{"nodeId":2,"nodeType":1,"nodeName":"HTML","localName":"html","nodeValue":"","attributes":["lang","en","lang","fr"],"childNodeCount":0}]}}"##
     )
 
     let document = try await documentTask.value
@@ -340,7 +344,7 @@ func transportCommandBackendDecodesDOMDocumentResult() async throws {
     let child = try #require(document.children?.first)
     #expect(child.id == DOM.Node.ID("2"))
     #expect(child.attributes["lang"] == "en")
-    #expect(child.attributeList == [DOM.Attribute(name: "lang", value: "en")])
+    #expect(child.attributes.map(\.value) == ["en", "fr"])
 }
 
 @Test
