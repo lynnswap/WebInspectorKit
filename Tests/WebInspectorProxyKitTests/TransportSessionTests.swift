@@ -259,7 +259,7 @@ func destroyingFramePreservesItsInFlightRootRoutedNetworkReply() async throws {
             domain: .network,
             method: "Network.getResponseBody",
             routing: .target(frameTargetID),
-            parametersData: Data(#"{"requestId":"frame-7.1"}"#.utf8)
+            parameters: ["requestId": "frame-7.1"]
         ))
     }
     let sent = try await waitForRootMessage(backend)
@@ -299,7 +299,7 @@ func destroyedLatestFrameCanStillUseTheRootNetworkAgent() async throws {
             domain: .network,
             method: "Network.getResponseBody",
             routing: .target(frameTargetID),
-            parametersData: Data(#"{"requestId":"frame-7.1"}"#.utf8)
+            parameters: ["requestId": "frame-7.1"]
         ))
     }
     let sent = try await waitForRootMessage(backend)

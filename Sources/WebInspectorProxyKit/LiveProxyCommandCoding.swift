@@ -24,7 +24,7 @@ extension DOM.RequestChildNodesPayload: WebInspectorProxyCommandPayload {
         id.targetScopeRawValue
     }
 
-    package func parameters() throws -> [String: Any] {
+    package func parameters() throws -> ProtocolCommand.Parameters {
         [
             "nodeId": LiveProxyCommandEncoder.nodeIDValue(id),
             "depth": depth,
@@ -40,7 +40,7 @@ extension DOM.RequestNodePayload: WebInspectorProxyCommandPayload {
         objectID.targetScopeRawValue
     }
 
-    package func parameters() throws -> [String: Any] {
+    package func parameters() throws -> ProtocolCommand.Parameters {
         ["objectId": objectID.unscopedRawValue]
     }
 
@@ -61,7 +61,7 @@ extension DOM.GetOuterHTMLPayload: WebInspectorProxyCommandPayload {
         id.targetScopeRawValue
     }
 
-    package func parameters() throws -> [String: Any] {
+    package func parameters() throws -> ProtocolCommand.Parameters {
         ["nodeId": LiveProxyCommandEncoder.nodeIDValue(id)]
     }
 
@@ -78,7 +78,7 @@ extension DOM.GetAttributesPayload: WebInspectorProxyCommandPayload {
         id.targetScopeRawValue
     }
 
-    package func parameters() throws -> [String: Any] {
+    package func parameters() throws -> ProtocolCommand.Parameters {
         ["nodeId": LiveProxyCommandEncoder.nodeIDValue(id)]
     }
 
@@ -96,7 +96,7 @@ extension DOM.SetAttributeValuePayload: WebInspectorProxyCommandPayload {
         id.targetScopeRawValue
     }
 
-    package func parameters() throws -> [String: Any] {
+    package func parameters() throws -> ProtocolCommand.Parameters {
         [
             "nodeId": LiveProxyCommandEncoder.nodeIDValue(id),
             "name": name,
@@ -114,8 +114,8 @@ extension DOM.SetAttributesAsTextPayload: WebInspectorProxyCommandPayload {
         id.targetScopeRawValue
     }
 
-    package func parameters() throws -> [String: Any] {
-        var object: [String: Any] = [
+    package func parameters() throws -> ProtocolCommand.Parameters {
+        var object: ProtocolCommand.Parameters = [
             "nodeId": LiveProxyCommandEncoder.nodeIDValue(id),
             "text": text,
         ]
@@ -135,7 +135,7 @@ extension DOM.RemoveAttributePayload: WebInspectorProxyCommandPayload {
         id.targetScopeRawValue
     }
 
-    package func parameters() throws -> [String: Any] {
+    package func parameters() throws -> ProtocolCommand.Parameters {
         [
             "nodeId": LiveProxyCommandEncoder.nodeIDValue(id),
             "name": name,
@@ -152,7 +152,7 @@ extension DOM.SetOuterHTMLPayload: WebInspectorProxyCommandPayload {
         id.targetScopeRawValue
     }
 
-    package func parameters() throws -> [String: Any] {
+    package func parameters() throws -> ProtocolCommand.Parameters {
         [
             "nodeId": LiveProxyCommandEncoder.nodeIDValue(id),
             "outerHTML": html,
@@ -169,7 +169,7 @@ extension DOM.RemoveNodePayload: WebInspectorProxyCommandPayload {
         id.targetScopeRawValue
     }
 
-    package func parameters() throws -> [String: Any] {
+    package func parameters() throws -> ProtocolCommand.Parameters {
         ["nodeId": LiveProxyCommandEncoder.nodeIDValue(id)]
     }
 }
@@ -185,7 +185,7 @@ extension DOM.HighlightNodePayload: WebInspectorProxyCommandPayload {
     package static var domain: WebInspectorProxyDomain { .dom }
     package static var method: String { "highlightNode" }
 
-    package func parameters() throws -> [String: Any] {
+    package func parameters() throws -> ProtocolCommand.Parameters {
         [
             "nodeId": LiveProxyCommandEncoder.nodeIDValue(id),
             "highlightConfig": LiveProxyCommandEncoder.highlightConfig(),
@@ -204,8 +204,8 @@ extension DOM.SetInspectModeEnabledPayload: WebInspectorProxyCommandPayload {
     package static var domain: WebInspectorProxyDomain { .dom }
     package static var method: String { "setInspectModeEnabled" }
 
-    package func parameters() throws -> [String: Any] {
-        var object: [String: Any] = ["enabled": enabled]
+    package func parameters() throws -> ProtocolCommand.Parameters {
+        var object: ProtocolCommand.Parameters = ["enabled": enabled]
         if enabled {
             object["highlightConfig"] = LiveProxyCommandEncoder.highlightConfig()
         }
@@ -247,7 +247,7 @@ extension CSS.GetMatchedStylesForNodePayload: WebInspectorProxyCommandPayload {
         node.targetScopeRawValue
     }
 
-    package func parameters() throws -> [String: Any] {
+    package func parameters() throws -> ProtocolCommand.Parameters {
         ["nodeId": LiveProxyCommandEncoder.nodeIDValue(node)]
     }
 
@@ -265,7 +265,7 @@ extension CSS.GetComputedStyleForNodePayload: WebInspectorProxyCommandPayload {
         node.targetScopeRawValue
     }
 
-    package func parameters() throws -> [String: Any] {
+    package func parameters() throws -> ProtocolCommand.Parameters {
         ["nodeId": LiveProxyCommandEncoder.nodeIDValue(node)]
     }
 
@@ -282,7 +282,7 @@ extension CSS.GetInlineStylesForNodePayload: WebInspectorProxyCommandPayload {
         node.targetScopeRawValue
     }
 
-    package func parameters() throws -> [String: Any] {
+    package func parameters() throws -> ProtocolCommand.Parameters {
         ["nodeId": LiveProxyCommandEncoder.nodeIDValue(node)]
     }
 
@@ -300,7 +300,7 @@ extension CSS.SetStyleTextPayload: WebInspectorProxyCommandPayload {
         id.targetScopeRawValue
     }
 
-    package func parameters() throws -> [String: Any] {
+    package func parameters() throws -> ProtocolCommand.Parameters {
         [
             "styleId": try LiveProxyCommandEncoder.styleSheetOrdinal(
                 id.unscopedRawValue,
@@ -326,7 +326,7 @@ extension CSS.SetStyleSheetTextPayload: WebInspectorProxyCommandPayload {
         id.targetScopeRawValue
     }
 
-    package func parameters() throws -> [String: Any] {
+    package func parameters() throws -> ProtocolCommand.Parameters {
         [
             "styleSheetId": id.unscopedRawValue,
             "text": text,
@@ -342,7 +342,7 @@ extension CSS.SetRuleSelectorPayload: WebInspectorProxyCommandPayload {
         id.targetScopeRawValue
     }
 
-    package func parameters() throws -> [String: Any] {
+    package func parameters() throws -> ProtocolCommand.Parameters {
         [
             "ruleId": try LiveProxyCommandEncoder.styleSheetOrdinal(
                 id.unscopedRawValue,
@@ -367,7 +367,7 @@ extension CSS.SetGroupingHeaderTextPayload: WebInspectorProxyCommandPayload {
         id.targetScopeRawValue
     }
 
-    package func parameters() throws -> [String: Any] {
+    package func parameters() throws -> ProtocolCommand.Parameters {
         [
             "ruleId": try LiveProxyCommandEncoder.styleSheetOrdinal(
                 id.unscopedRawValue,
@@ -405,8 +405,8 @@ extension Network.GetResponseBodyPayload: WebInspectorProxyCommandPayload {
         id.targetScopeRawValue
     }
 
-    package func parameters() throws -> [String: Any] {
-        var object: [String: Any] = ["requestId": id.unscopedRawValue]
+    package func parameters() throws -> ProtocolCommand.Parameters {
+        var object: ProtocolCommand.Parameters = ["requestId": id.unscopedRawValue]
         if let backendResourceIdentifier {
             object["backendResourceIdentifier"] = [
                 "sourceProcessID": backendResourceIdentifier.sourceProcessID,
@@ -447,7 +447,7 @@ extension Console.SetLoggingChannelLevelPayload: WebInspectorProxyCommandPayload
     package static var domain: WebInspectorProxyDomain { .console }
     package static var method: String { "setLoggingChannelLevel" }
 
-    package func parameters() throws -> [String: Any] {
+    package func parameters() throws -> ProtocolCommand.Parameters {
         [
             "source": source.rawValue,
             "level": level.rawValue,
@@ -477,8 +477,8 @@ extension Runtime.EvaluatePayload: WebInspectorProxyCommandPayload {
         context?.targetScopeRawValue
     }
 
-    package func parameters() throws -> [String: Any] {
-        var object: [String: Any] = ["expression": expression]
+    package func parameters() throws -> ProtocolCommand.Parameters {
+        var object: ProtocolCommand.Parameters = ["expression": expression]
         if let context {
             let rawValue = context.unscopedRawValue
             object["contextId"] = Int(rawValue) ?? rawValue
@@ -500,7 +500,7 @@ extension Runtime.GetPropertiesPayload: WebInspectorProxyCommandPayload {
         object.targetScopeRawValue
     }
 
-    package func parameters() throws -> [String: Any] {
+    package func parameters() throws -> ProtocolCommand.Parameters {
         [
             "objectId": object.unscopedRawValue,
             "ownProperties": ownProperties,
@@ -521,7 +521,7 @@ extension Runtime.GetPreviewPayload: WebInspectorProxyCommandPayload {
         object.targetScopeRawValue
     }
 
-    package func parameters() throws -> [String: Any] {
+    package func parameters() throws -> ProtocolCommand.Parameters {
         ["objectId": object.unscopedRawValue]
     }
 
@@ -538,7 +538,7 @@ extension Runtime.GetCollectionEntriesPayload: WebInspectorProxyCommandPayload {
         object.targetScopeRawValue
     }
 
-    package func parameters() throws -> [String: Any] {
+    package func parameters() throws -> ProtocolCommand.Parameters {
         ["objectId": object.unscopedRawValue]
     }
 
@@ -557,7 +557,7 @@ extension Runtime.ReleaseObjectPayload: WebInspectorProxyCommandPayload {
         id.targetScopeRawValue
     }
 
-    package func parameters() throws -> [String: Any] {
+    package func parameters() throws -> ProtocolCommand.Parameters {
         ["objectId": id.unscopedRawValue]
     }
 }
@@ -567,7 +567,7 @@ extension Runtime.ReleaseObjectGroupPayload: WebInspectorProxyCommandPayload {
     package static var domain: WebInspectorProxyDomain { .runtime }
     package static var method: String { "releaseObjectGroup" }
 
-    package func parameters() throws -> [String: Any] {
+    package func parameters() throws -> ProtocolCommand.Parameters {
         switch group {
         case .console:
             ["objectGroup": "console"]
@@ -596,7 +596,7 @@ extension Page.ReloadPayload: WebInspectorProxyCommandPayload {
     package static var domain: WebInspectorProxyDomain { .page }
     package static var method: String { "reload" }
 
-    package func parameters() throws -> [String: Any] {
+    package func parameters() throws -> ProtocolCommand.Parameters {
         ["ignoreCache": ignoringCache]
     }
 }
@@ -605,7 +605,7 @@ extension Page.ResourceContentPayload: WebInspectorProxyCommandPayload {
     package static var domain: WebInspectorProxyDomain { .page }
     package static var method: String { "getResourceContent" }
 
-    package func parameters() throws -> [String: Any] {
+    package func parameters() throws -> ProtocolCommand.Parameters {
         [
             "frameId": frameID.rawValue,
             "url": url,
@@ -657,7 +657,7 @@ enum LiveProxyCommandEncoder {
             domain: protocolDomain(for: Payload.domain),
             method: "\(Payload.domain.rawValue).\(Payload.method)",
             routing: routing(for: command.route),
-            parametersData: try data(command.payload.parameters())
+            parameters: try command.payload.parameters()
         )
     }
 
@@ -690,7 +690,7 @@ enum LiveProxyCommandEncoder {
     }
 
     /// WebKit node identifiers are integers on the wire.
-    fileprivate static func nodeIDValue(_ id: DOM.Node.ID) -> Any {
+    fileprivate static func nodeIDValue(_ id: DOM.Node.ID) -> any Sendable {
         let rawValue = id.unscopedRawValue
         if let value = Int(rawValue) {
             return value
@@ -704,7 +704,7 @@ enum LiveProxyCommandEncoder {
         _ rawValue: String,
         describedAs failureMessage: String,
         for payload: Payload.Type
-    ) throws -> [String: Any] {
+    ) throws -> ProtocolCommand.Parameters {
         let components = rawValue.split(separator: CSS.styleIdentifierSeparator, omittingEmptySubsequences: false)
         guard components.count == 2,
               let ordinal = Int(components[1]) else {
@@ -720,7 +720,7 @@ enum LiveProxyCommandEncoder {
         ]
     }
 
-    fileprivate static func highlightConfig() -> [String: Any] {
+    fileprivate static func highlightConfig() -> ProtocolCommand.Parameters {
         [
             "showInfo": false,
             "contentColor": highlightColor(red: 111, green: 168, blue: 220, alpha: 0.66),
@@ -730,7 +730,7 @@ enum LiveProxyCommandEncoder {
         ]
     }
 
-    private static func highlightColor(red: Int, green: Int, blue: Int, alpha: Double) -> [String: Any] {
+    private static func highlightColor(red: Int, green: Int, blue: Int, alpha: Double) -> ProtocolCommand.Parameters {
         [
             "r": red,
             "g": green,
@@ -739,12 +739,6 @@ enum LiveProxyCommandEncoder {
         ]
     }
 
-    private static func data(_ object: [String: Any]) throws -> Data {
-        guard JSONSerialization.isValidJSONObject(object) else {
-            throw TransportSession.Error.malformedMessage
-        }
-        return try JSONSerialization.data(withJSONObject: object, options: [])
-    }
 }
 
 // MARK: - Reply payloads

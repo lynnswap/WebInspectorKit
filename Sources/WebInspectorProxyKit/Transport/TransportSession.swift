@@ -347,7 +347,7 @@ package actor TransportSession {
             let message = try TransportMessageParser.makeCommandString(
                 id: commandID,
                 method: command.method,
-                parametersData: command.parametersData
+                parameters: command.parameters
             )
             try await backend.sendJSONString(message)
             try Task.checkCancellation()
@@ -365,15 +365,11 @@ package actor TransportSession {
     private func isRootNetworkCommand(
         _ command: ProtocolCommand
     ) -> Bool {
-        guard command.domain == .network,
-              command.method == "Network.getResponseBody",
-              let params = try? TransportMessageParser.decode(
-                  NetworkRequestIDParams.self,
-                  from: command.parametersData
-              ) else {
+        guard command.method == "Network.getResponseBody",
+              let requestID = command.parameters["requestId"] as? String else {
             return false
         }
-        return isProcessQualifiedNetworkRequestID(params.requestId)
+        return isProcessQualifiedNetworkRequestID(requestID)
     }
 
     private func isProcessQualifiedNetworkRequestID(_ requestID: String) -> Bool {
@@ -417,7 +413,7 @@ package actor TransportSession {
             let message = try TransportMessageParser.makeCommandString(
                 id: innerCommandID,
                 method: command.method,
-                parametersData: command.parametersData
+                parameters: command.parameters
             )
             let wrapperMessage = try TransportMessageParser.makeTargetWrapperCommandString(
                 id: outerCommandID,

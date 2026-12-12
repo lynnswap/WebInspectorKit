@@ -82,17 +82,21 @@ package enum TransportMessageParser {
         }.value
     }
 
-    package static func makeCommandString(id: UInt64, method: String, parametersData: Data) throws -> String {
-        var object: [String: Any] = [
+    package static func makeCommandString(
+        id: UInt64,
+        method: String,
+        parameters: ProtocolCommand.Parameters
+    ) throws -> String {
+        let object: [String: Any] = [
             "id": id,
             "method": method,
+            "params": parameters,
         ]
-        object["params"] = try jsonObject(from: parametersData)
-        let data = try JSONSerialization.data(withJSONObject: object, options: [])
-        guard let string = String(data: data, encoding: .utf8) else {
+        guard JSONSerialization.isValidJSONObject(object) else {
             throw TransportSession.Error.malformedMessage
         }
-        return string
+        let data = try JSONSerialization.data(withJSONObject: object)
+        return String(decoding: data, as: UTF8.self)
     }
 
     package static func makeTargetWrapperCommandString(
@@ -100,19 +104,11 @@ package enum TransportMessageParser {
         targetIdentifier: String,
         message: String
     ) throws -> String {
-        let object: [String: Any] = [
-            "id": id,
-            "method": "Target.sendMessageToTarget",
-            "params": [
-                "targetId": targetIdentifier,
-                "message": message,
-            ],
-        ]
-        let data = try JSONSerialization.data(withJSONObject: object, options: [])
-        guard let string = String(data: data, encoding: .utf8) else {
-            throw TransportSession.Error.malformedMessage
-        }
-        return string
+        try makeCommandString(
+            id: id,
+            method: "Target.sendMessageToTarget",
+            parameters: ["targetId": targetIdentifier, "message": message]
+        )
     }
 
     package static func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
@@ -130,13 +126,6 @@ package enum TransportMessageParser {
         return try await Task.detached(priority: .userInitiated) {
             try decode(type, from: data)
         }.value
-    }
-
-    package static func jsonObject(from data: Data) throws -> Any {
-        guard data.isEmpty == false else {
-            return [:]
-        }
-        return try JSONSerialization.jsonObject(with: data, options: [])
     }
 
     private static func jsonData(_ object: Any?, field: String) throws -> Data {
