@@ -132,7 +132,17 @@ let package = Package(
             name: "WebInspectorUIBase",
             dependencies: [],
             resources: [
-                .process("Localizable.xcstrings")
+                .process("Localizable.xcstrings"),
+                .process("Console")
+            ],
+            swiftSettings: strictSwiftSettings
+        ),
+        .target(
+            name: "WebInspectorUIConsole",
+            dependencies: [
+                "WebInspectorDataKit",
+                "WebInspectorProxyKit",
+                "WebInspectorUIBase"
             ],
             swiftSettings: strictSwiftSettings
         ),
@@ -169,6 +179,7 @@ let package = Package(
             dependencies: [
                 "WebInspectorDataKit",
                 "WebInspectorUIBase",
+                "WebInspectorUIConsole",
                 "WebInspectorUIDOM",
                 "WebInspectorUINetwork",
                 .product(name: "ObservationBridge", package: "ObservationBridge"),
@@ -230,6 +241,7 @@ let package = Package(
                 "WebInspectorProxyKit",
                 "WebInspectorProxyKitTesting",
                 "WebInspectorUIBase",
+                "WebInspectorUIConsole",
                 "WebInspectorUIDOM",
                 "WebInspectorUINetwork",
                 "WebInspectorKit",

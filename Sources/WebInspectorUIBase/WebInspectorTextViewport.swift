@@ -9,6 +9,7 @@ package final class WebInspectorTextViewport: UIView, @preconcurrency NSTextView
     private let fragmentViews = NSMapTable<NSTextLayoutFragment, WebInspectorTextFragmentView>.weakToWeakObjects()
     private var staleViews: Set<WebInspectorTextFragmentView> = []
 
+    package var fragmentAccessibilityLabel: ((NSTextLayoutFragment) -> String?)?
     package var backgroundColors: ((NSTextLayoutFragment) -> [CGColor])?
     private let findDecorations = WebInspectorFindDecorations()
     package var findColors: (found: UIColor, current: UIColor)?
@@ -66,6 +67,11 @@ package final class WebInspectorTextViewport: UIView, @preconcurrency NSTextView
             staleViews.remove(existing)
         } else {
             view = WebInspectorTextFragmentView(fragment: fragment)
+            if let label = fragmentAccessibilityLabel?(fragment), !label.isEmpty {
+                view.isAccessibilityElement = true
+                view.accessibilityTraits = .staticText
+                view.accessibilityLabel = label
+            }
             fragmentViews.setObject(view, forKey: fragment)
         }
         view.updateFrame(visibleRect: visibleTextRect(horizontalPadding: 64))
@@ -204,11 +210,14 @@ final class WebInspectorTextFragmentView: UIView {
             let ink = fragment.renderingSurfaceBounds.offsetBy(dx: layout.minX, dy: layout.minY)
             extent = layout.union(ink)
         }
+        // One wrapped paragraph can be much taller than the screen.
+        let height = min(extent.height, visibleRect.height + 128)
+        let top = min(max(extent.minY, visibleRect.minY - 64), extent.maxY - height)
         let surface = CGRect(
             x: visibleRect.minX,
-            y: extent.minY,
+            y: top,
             width: max(visibleRect.width, 1),
-            height: extent.height
+            height: height
         )
         let origin = CGPoint(x: layout.minX - surface.minX, y: layout.minY - surface.minY)
         if frame != surface || drawPoint != origin {

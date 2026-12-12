@@ -47,6 +47,7 @@ extension WebInspectorTab {
     @MainActor
     struct BuiltInCatalog {
         private let domController = DOMTabController()
+        private let consoleController = ConsoleTabController()
         private let networkController = NetworkTabController()
 
         init() {}
@@ -64,6 +65,8 @@ extension WebInspectorTab {
                 domController
             case .network:
                 networkController
+            case .console:
+                consoleController
             }
         }
     }

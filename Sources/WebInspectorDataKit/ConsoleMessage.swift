@@ -1,4 +1,5 @@
 import Foundation
+import JavaScriptCore
 import Observation
 import WebInspectorProxyKit
 
@@ -34,6 +35,10 @@ public final class ConsoleMessage: WebInspectorModel {
 
     /// The message text.
     public private(set) var text: String
+
+    // Runtime handles are shared across events. Preserve what WebKit supplied for this message
+    // even if another event updates the same handle before the console is opened.
+    package let textWithArguments: String
 
     /// The source URL associated with the message.
     public private(set) var url: String?
@@ -72,6 +77,21 @@ public final class ConsoleMessage: WebInspectorModel {
         level = message.level
         kind = message.type
         text = message.text
+        let arguments = message.parameters
+        if arguments.isEmpty {
+            textWithArguments = message.text
+        } else if message.type?.rawValue == "timing" {
+            // Timers carry the elapsed time separately from the arguments passed to timeLog.
+            textWithArguments = ([message.text] + arguments.map(\.consoleText)).joined(separator: " ")
+        } else if message.source.rawValue != "console-api" {
+            let details = arguments.map(\.consoleText)
+            let prefix = message.text.isEmpty || details.first == message.text ? [] : [message.text]
+            textWithArguments = (prefix + details).joined(separator: " ")
+        } else if arguments.first?.kind == .string, arguments.count > 1 {
+            textWithArguments = Self.format(arguments)
+        } else {
+            textWithArguments = arguments.map(\.consoleText).joined(separator: " ")
+        }
         url = message.url
         line = message.line
         column = message.column
@@ -83,8 +103,103 @@ public final class ConsoleMessage: WebInspectorModel {
         self.targetID = targetID
     }
 
+    // Use the built-in numeric conversions in an isolated context. Page values are only data.
+    private static let numericConversions = JSContext()?.globalObject
+
+    private static func format(_ arguments: [Runtime.RemoteObject]) -> String {
+        let format = arguments[0].consoleText.unicodeScalars
+        var remaining = arguments.dropFirst()
+        var result = ""
+        var index = format.startIndex
+        while index < format.endIndex {
+            let character = format[index]
+            format.formIndex(after: &index)
+            guard character == "%", index < format.endIndex else {
+                result.unicodeScalars.append(character)
+                continue
+            }
+            let token = format[index]
+            if token == "%" {
+                result.append("%")
+            } else if let argument = remaining.first {
+                switch token {
+                case "s", "o", "O":
+                    result += argument.consoleText
+                case "d", "i", "f":
+                    let value: Any
+                    if case let .number(number) = argument.value {
+                        value = number
+                    } else {
+                        value = argument.consoleText
+                    }
+                    let method = token == "f" ? "parseFloat" : "parseInt"
+                    let converted = numericConversions?.invokeMethod(method, withArguments: [value])
+                    result += converted?.toString() ?? argument.consoleText
+                case "c":
+                    // CSS is consumed but does not style native inspector output.
+                    break
+                default:
+                    result.append("%")
+                    continue
+                }
+                remaining = remaining.dropFirst()
+            } else {
+                result.append("%")
+                continue
+            }
+            format.formIndex(after: &index)
+        }
+        if !remaining.isEmpty {
+            result += " " + remaining.map(\.consoleText).joined(separator: " ")
+        }
+        return result
+    }
+
     func updateRepeatCount(_ count: Int, timestamp: Double?) {
         repeatCount = count
         self.timestamp = timestamp
+    }
+}
+
+private extension Runtime.RemoteObject {
+    var consoleText: String {
+        if case let .string(text) = value { return text }
+        if let description { return description }
+        if let value { return value.consoleText }
+        if let previewText = preview?.description { return previewText }
+        if let className { return className }
+        switch kind {
+        case .other(let name): return name
+        default: return String(describing: kind)
+        }
+    }
+}
+
+private extension Runtime.JSONValue {
+    static func numberText(_ number: Double) -> String {
+        if number.isInfinite { return number.sign == .minus ? "-Infinity" : "Infinity" }
+        if number.isNaN { return "NaN" }
+        let value = String(number)
+        if value.contains("e"), abs(number) >= 1e-6, abs(number) < 1e21,
+           let decimal = Decimal(string: value, locale: Locale(identifier: "en_US_POSIX")) {
+            return decimal.description
+        }
+        if value.hasSuffix(".0") { return String(value.dropLast(2)) }
+        return value.replacingOccurrences(of: "e-0", with: "e-")
+    }
+
+    var consoleText: String {
+        switch self {
+        case .string(let string): String(reflecting: string)
+        case .number(let number):
+            Self.numberText(number)
+        case .bool(let flag): String(flag)
+        case .null: "null"
+        case .array(let items): "[" + items.map(\.consoleText).joined(separator: ", ") + "]"
+        case .object(let fields):
+            "{" + fields.sorted { $0.key < $1.key }.map {
+                "\(String(reflecting: $0.key)): \($0.value.consoleText)"
+            }.joined(separator: ", ") + "}"
+        }
     }
 }

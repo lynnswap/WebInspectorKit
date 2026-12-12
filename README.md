@@ -11,7 +11,7 @@ UIKit Web Inspector for `WKWebView`.
 
 - DOM tree browsing
 - Network request logging
-- Built-in DOM and Network tabs
+- Live JavaScript console with message filtering and copying
 
 ## Requirements
 
@@ -87,22 +87,20 @@ the failure while live Network recording continues.
 
 ## Tabs
 
-The built-in tab surface exposes DOM and Network tabs. Apps can add UIKit tabs
-with a `UIViewController` factory, which receives the inspector:
+By default, the inspector shows DOM, Network, and Console. Pass an explicit list
+to choose the panels and their order. Compact layouts also show the Element
+tab when you include DOM.
 
 ```swift
-let consoleTab = WebInspectorTab(
-    id: "app_console",
-    title: "Console",
-    systemImage: "terminal"
-) { inspector in
-    ConsoleViewController(messages: inspector.console)
-}
-
-let controller = WebInspectorViewController(
-    tabs: [.dom, .network, consoleTab]
-)
+let controller = WebInspectorViewController(tabs: [.console, .network])
 ```
+
+In Console, filter by message text, level, or source URL. Touch and hold a
+message to copy it. Scroll up to read earlier output and return to the bottom
+to follow new messages.
+
+You can also add a custom `WebInspectorTab`. Its view controller factory
+receives the same inspector as the built-in tabs.
 
 ## Custom interfaces
 
@@ -166,7 +164,7 @@ Sources/
   WebInspectorDataKitTesting/  Deterministic DataKit consumer test helpers.
   WebInspectorProxyKit/        Typed protocol proxy product.
   WebInspectorProxyKitTesting/ Controllable proxy test runtime and fixtures.
-  WebInspectorUI*/             Shared UIKit resources and DOM/Network content.
+  WebInspectorUI*/             Shared UIKit resources and DOM, Network, and Console panels.
   WebInspectorNativeBridge*/   Internal Swift/Objective-C++ bridge targets.
   WebKitRuntime*/              Shared native runtime product targets.
 Tests/

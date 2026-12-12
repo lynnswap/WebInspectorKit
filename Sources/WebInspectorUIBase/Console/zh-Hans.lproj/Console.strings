@@ -1,0 +1,4 @@
+"inspector.tab.console" = "控制台";
+"console.filter" = "筛选消息";
+"console.empty" = "暂无消息";
+"console.empty.filter" = "没有匹配的消息";

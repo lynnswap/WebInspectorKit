@@ -1,7 +1,8 @@
 #if canImport(UIKit)
 import ObservationBridge
 import Testing
-import WebInspectorDataKit
+@testable import WebInspectorDataKit
+@testable import WebInspectorUIConsole
 import WebInspectorProxyKit
 import WebInspectorProxyKitTesting
 import UIKit
@@ -22,12 +23,12 @@ struct ParentContainerTests {
     }
 
     @Test
-    func sessionAndViewControllerUseDOMAndNetworkTabsByDefault() {
+    func sessionAndViewControllerUseBuiltInTabsByDefault() {
         let session = WebInspectorSession()
         let viewController = WebInspectorViewController()
 
-        #expect(session.interface.tabs.map(\.id) == [WebInspectorTab.dom.id, WebInspectorTab.network.id])
-        #expect(viewController.session.interface.tabs.map(\.id) == [WebInspectorTab.dom.id, WebInspectorTab.network.id])
+        #expect(session.interface.tabs == [.dom, .network, .console])
+        #expect(viewController.session.interface.tabs == [.dom, .network, .console])
         #expect(session.pageUserInterfaceStyle == .unspecified)
         if #available(iOS 26.0, *) {
             #expect(viewController.drawsBackground)
@@ -1273,14 +1274,180 @@ struct ParentContainerTests {
     }
 
     @Test
-    func compactHostDisplaysDOMElementAndNetworkTabs() {
+    func compactHostDisplaysBuiltInTabsAndElement() {
         let session = WebInspectorSession()
         let host = CompactTabBarController(session: session)
 
         #expect(
             host.displayedTabIdentifiersForTesting
-                == [WebInspectorTab.dom.id, WebInspectorTab.DisplayItem.domElementID, WebInspectorTab.network.id]
+                == [WebInspectorTab.dom.id, WebInspectorTab.DisplayItem.domElementID, WebInspectorTab.network.id, WebInspectorTab.console.id]
         )
+    }
+
+    #if DEBUG
+    @Test
+    func consoleFollowsMessageUpdatesAcrossLayouts() async throws {
+        let context = makeContext()
+        let session = WebInspectorSession(context: context)
+        let store = PresentationContentStore()
+        let first = WebInspectorTarget.ID("first")
+        let second = WebInspectorTarget.ID("second")
+        let message = Console.Message(
+            source: .init(rawValue: "console-api"), level: .init(rawValue: "warning"), text: "One\nTwo"
+        )
+        context.apply(.messageAdded(message), targetID: first)
+        let compact = WebInspectorTab.ContentFactory.makeViewController(
+            for: .console, session: session, contentStore: store, hostLayout: .compact
+        )
+        let navigation = try #require(compact as? UINavigationController)
+        let controller = try #require(navigation.viewControllers.first as? ConsoleViewController)
+        let window = showInWindow(navigation)
+        defer { window.isHidden = true }
+        if #available(iOS 26.0, *) {
+            navigation.webInspectorSetDrawsBackgroundTraitOverride(false)
+            navigation.view.layoutIfNeeded()
+            #expect(navigation.view.backgroundColor == .clear)
+            #expect(controller.view.backgroundColor == .clear)
+        }
+        let output = controller.output
+        try #require(output.bounds.height > 0)
+        #expect(output.textLayout.textStorage.string.contains("One\nTwo"))
+
+        func deliver(_ event: Console.Event, target: WebInspectorTarget.ID?) async throws {
+            let delivered = ReplyPromise<Void>()
+            controller.didApplyChangeForTesting = { delivered.fulfill(.success(())) }
+            context.apply(event, targetID: target)
+            try await waitForUITestSignal(delivered)
+            output.layoutIfNeeded()
+        }
+        try await deliver(.messageAdded(.init(
+            source: .init(rawValue: "console-api"), level: .init(rawValue: "log"), text: "Three",
+            url: "", line: 0, column: 0,
+            parameters: [
+                .init(id: nil, kind: .string, value: .string("Three")),
+                .init(id: nil, kind: .number, value: .number(42)),
+                .init(id: nil, kind: .number, value: .number(0.30000000000000004))
+            ]
+        )), target: second)
+        try await deliver(.messageRepeatCountUpdated(count: 3, timestamp: 2), target: first)
+        #expect(output.textLayout.textStorage.string == "WARNING ×3  One\nTwo\nLOG  Three 42 0.30000000000000004\n")
+        output.filter = "two"
+        output.layoutIfNeeded()
+        #expect(!output.textLayout.textStorage.string.contains("Three"))
+        let regular = WebInspectorTab.ContentFactory.makeViewController(
+            for: .console, session: session, contentStore: store, hostLayout: .regular
+        )
+        #expect(regular === controller)
+        window.rootViewController = regular
+        window.layoutIfNeeded()
+        #expect(output.filter == "two")
+        try await deliver(.messagesCleared(reason: .init(rawValue: "console-api")), target: first)
+        #expect(output.textLayout.textStorage.length == 0)
+        output.filter = "42"
+        output.layoutIfNeeded()
+        #expect(output.textLayout.textStorage.string == "LOG  Three 42 0.30000000000000004\n")
+        try await deliver(.messagesCleared(reason: .init(rawValue: "console-api")), target: nil)
+        #expect(output.textLayout.textStorage.length == 0)
+    }
+
+    #endif
+
+    @Test
+    func consoleFiltersTheFormattedArguments() throws {
+        let context = makeContext()
+        let format = "%cLoaded %s items (%d%%) %i %d %f %f"
+        context.apply(.messageAdded(.init(
+            source: .init(rawValue: "console-api"), level: .init(rawValue: "log"), text: format,
+            parameters: [
+                .init(id: nil, kind: .string, value: .string(format)),
+                .init(id: nil, kind: .string, value: .string("color: red")),
+                .init(id: nil, kind: .number, value: .number(3)),
+                .init(id: nil, kind: .number, value: .number(75.7)),
+                .init(id: nil, kind: .number, value: .number(0.00001)),
+                .init(id: nil, kind: .string, value: .string("-0x10")),
+                .init(id: nil, kind: .string, value: .string("--1")),
+                .init(id: nil, kind: .number, value: .number(1e-7)),
+                .init(id: nil, kind: .string, value: .string("done"))
+            ]
+        )))
+        let output = ConsoleOutputView(frame: CGRect(x: 0, y: 0, width: 320, height: 180))
+        output.filter = "loaded 3"
+        output.apply(.inserted(context.console.messages))
+        output.layoutIfNeeded()
+        #expect(output.textLayout.textStorage.string == "LOG  Loaded 3 items (75%) 0 -16 NaN 1e-7 done\n")
+        context.apply(.messageAdded(.init(
+            source: .init(rawValue: "javascript"), level: .init(rawValue: "error"),
+            text: "Unhandled Promise Rejection",
+            parameters: [.init(id: nil, kind: .error, description: "Error: failed")]
+        )))
+        #expect(context.console.messages.last?.textWithArguments == "Unhandled Promise Rejection Error: failed")
+    }
+
+    @Test
+    func consoleFilteringPreservesTheDisplayedValueOfAReusedObject() throws {
+        let context = makeContext()
+        let output = ConsoleOutputView(frame: CGRect(x: 0, y: 0, width: 320, height: 180))
+        for description in ["before", "after"] {
+            context.apply(.messageAdded(.init(
+                source: .init(rawValue: "console-api"), level: .init(rawValue: "log"), text: "item",
+                parameters: [.init(id: .init("same-object"), kind: .object, description: description)]
+            )))
+        }
+        output.apply(.inserted(context.console.messages))
+        output.layoutIfNeeded()
+        #expect(output.textLayout.textStorage.string == "LOG  before\nLOG  after\n")
+
+        output.filter = "before"
+        output.layoutIfNeeded()
+        #expect(output.textLayout.textStorage.string == "LOG  before\n")
+    }
+
+    @Test
+    func consoleBoundsSurfacesForLongWrappedMessages() throws {
+        let context = makeContext()
+        let text = String(repeating: "A long JavaScript object ", count: 500)
+        context.apply(.messageAdded(.init(
+            source: .init(rawValue: "console-api"), level: .init(rawValue: "log"), text: text
+        )))
+        let output = ConsoleOutputView(frame: CGRect(x: 0, y: 0, width: 320, height: 180))
+        output.apply(.inserted(context.console.messages))
+        output.layoutIfNeeded()
+        let viewport = try #require(output.subviews.first { $0 is WebInspectorTextViewport })
+        let surface = try #require(viewport.subviews.first { $0 is WebInspectorTextFragmentView })
+        #expect(output.textLayout.textStorage.string.contains(text))
+        #expect(output.contentSize.height > output.bounds.height * 10)
+        #expect(surface.bounds.height < output.bounds.height * 2)
+        #expect(surface.frame.contains(output.convert(CGPoint(x: 100, y: output.bounds.midY), to: viewport)))
+        output.contentOffset = .zero
+        output.layoutIfNeeded()
+        #expect(viewport.subviews.contains { $0.frame.contains(CGPoint(x: 100, y: 30)) })
+    }
+
+    @Test
+    func consoleFollowsTheTailUntilTheReaderScrollsBack() throws {
+        let context = makeContext()
+        for index in 0..<100 {
+            context.apply(.messageAdded(.init(
+                source: .init(rawValue: "console-api"), level: .init(rawValue: "log"), text: "Message \(index)"
+            )))
+        }
+        let output = ConsoleOutputView(frame: CGRect(x: 0, y: 0, width: 320, height: 180))
+        let messages = context.console.messages
+        output.apply(.inserted(Array(messages.prefix(90))))
+        output.layoutIfNeeded()
+        #expect(output.contentOffset.y > 0)
+        output.apply(.inserted([messages[90]]))
+        output.layoutIfNeeded()
+        #expect(output.bounds.maxY == output.contentSize.height)
+        output.contentOffset.y = 100
+        output.apply(.inserted(Array(messages.suffix(9))))
+        output.layoutIfNeeded()
+        #expect(output.contentOffset.y == 100)
+
+        output.apply(.removedAll)
+        output.apply(.inserted(messages))
+        output.layoutIfNeeded()
+        #expect(output.bounds.maxY == output.contentSize.height)
     }
 
     @Test

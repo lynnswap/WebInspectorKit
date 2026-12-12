@@ -187,7 +187,7 @@ public final class WebInspectorViewController: UIViewController {
     ///   - inspector: The inspector to present. The default is a new,
     ///     detached inspector.
     ///   - tabs: The tabs to show. Pass `nil` to keep the tabs that the
-    ///     inspector was last presented with, which are the DOM and Network
+    ///     inspector was last presented with, which are the DOM, Network and Console
     ///     tabs for an inspector that has not been presented.
     public convenience init(
         inspector: WebInspector = WebInspector(),

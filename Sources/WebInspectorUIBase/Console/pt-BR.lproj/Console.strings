@@ -1,0 +1,4 @@
+"inspector.tab.console" = "Console";
+"console.filter" = "Filtrar mensagens";
+"console.empty" = "Nenhuma mensagem ainda";
+"console.empty.filter" = "Nenhuma mensagem correspondente";

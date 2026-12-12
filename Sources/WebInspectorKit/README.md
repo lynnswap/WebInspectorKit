@@ -21,6 +21,7 @@ package for symbol-level details.
   split presentation.
 - `Tabs`: Public tab API, layout-specific display item projection, content
   cache, and content factory.
+- `WebInspectorUIConsole`: Live console output, message filtering, and copying.
 - `WebInspectorUIDOM`: Built-in DOM content and DOM-specific navigation items.
 - `WebInspectorUINetwork`: Built-in Network containers, request list, detail UI,
   and body previews, including syntax rendering.
@@ -33,7 +34,7 @@ regular width uses split presentation.
 
 The app attaches and detaches the `WebInspector`. Its `WebInspectorSession`
 follows the inspector from one attachment to the next and evicts tab content
-that was built for the previous one. DOM and Network controllers observe
+that was built for the previous one. DOM, Network, and Console controllers observe
 DataKit models and submit DataKit commands. Each `WebInspectorViewController`
 owns its presentation content so two roots presenting one inspector cannot
 reparent or retire each other's view controllers.

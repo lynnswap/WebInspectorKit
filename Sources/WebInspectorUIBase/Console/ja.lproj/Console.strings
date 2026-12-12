@@ -1,0 +1,4 @@
+"inspector.tab.console" = "コンソール";
+"console.filter" = "メッセージを絞り込む";
+"console.empty" = "メッセージがありません";
+"console.empty.filter" = "一致するメッセージがありません";
