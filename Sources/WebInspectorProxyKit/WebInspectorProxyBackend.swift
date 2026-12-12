@@ -88,7 +88,7 @@ package protocol WebInspectorProxyCommandPayload: Sendable {
     var owningTargetScope: String? { get }
 
     /// The `params` object sent to WebKit.
-    func parameters() throws -> [String: Any]
+    func parameters() throws -> ProtocolCommand.Parameters
 
     /// Decodes the `result` object of the reply.
     /// - Parameter targetScope: The scope to give the identifiers in the
@@ -101,7 +101,7 @@ package extension WebInspectorProxyCommandPayload {
         nil
     }
 
-    func parameters() throws -> [String: Any] {
+    func parameters() throws -> ProtocolCommand.Parameters {
         [:]
     }
 }

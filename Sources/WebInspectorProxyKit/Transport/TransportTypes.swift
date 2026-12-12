@@ -67,7 +67,9 @@ package enum ProtocolDomain: Hashable, Sendable, CustomStringConvertible {
     }
 }
 
-package struct ProtocolCommand: Equatable, Sendable {
+package struct ProtocolCommand: Sendable {
+    package typealias Parameters = [String: any Sendable]
+
     package enum Routing: Equatable, Sendable {
         case root
         case target(ProtocolTarget.ID)
@@ -106,18 +108,18 @@ package struct ProtocolCommand: Equatable, Sendable {
     package var domain: ProtocolDomain
     package var method: String
     package var routing: Routing
-    package var parametersData: Data
+    package let parameters: Parameters
 
     package init(
         domain: ProtocolDomain,
         method: String,
         routing: Routing,
-        parametersData: Data = Data("{}".utf8)
+        parameters: Parameters = [:]
     ) {
         self.domain = domain
         self.method = method
         self.routing = routing
-        self.parametersData = parametersData
+        self.parameters = parameters
     }
 }
 
