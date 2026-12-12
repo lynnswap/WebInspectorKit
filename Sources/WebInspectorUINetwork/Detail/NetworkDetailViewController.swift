@@ -463,8 +463,10 @@ package final class NetworkDetailViewController: UIViewController, ScrollableTab
         guard isRenderingActive else {
             return
         }
+        let observedMode = mode
         let token = withPortableContinuousObservation { [weak self] _ in
             guard let self,
+                  mode == observedMode,
                   observedSubject?.hasSameIdentity(as: subject) == true else {
                 return
             }

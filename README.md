@@ -15,7 +15,7 @@ UIKit Web Inspector for `WKWebView`.
 
 ## Requirements
 
-- Swift 6.3+
+- Swift 6.4+
 - iOS 18.4+
 - macOS 15.4+ on Apple silicon for the non-UI products
 

@@ -164,7 +164,7 @@ final class NetworkDetailRequestPickerViewController: UICollectionViewController
         setVisibleCellRenderingActive(true)
         modelObservation?.cancel()
         let token = withPortableContinuousObservation { [weak self] event in
-            guard let self else {
+            guard let self, isRenderingActive else {
                 return
             }
             let subject = model.detailSubject

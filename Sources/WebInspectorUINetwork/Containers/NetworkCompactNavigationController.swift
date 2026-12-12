@@ -145,7 +145,7 @@ package final class NetworkCompactNavigationController: UINavigationController, 
     private func startObservingSelection() {
         selectionObservation?.cancel()
         selectionObservation = withPortableContinuousObservation { [weak self] event in
-            guard let self else { return }
+            guard let self, event.kind == .initial || selectionObservation != nil else { return }
             syncStack(
                 to: desiredStackTarget(),
                 animated: event.kind != .initial
@@ -159,7 +159,8 @@ package final class NetworkCompactNavigationController: UINavigationController, 
     }
 
     private func syncStack(to target: StackTarget, animated: Bool) {
-        guard scheduleStackSyncAfterCurrentTransitionIfNeeded(animated: animated) == false else {
+        guard listViewController.parent === self,
+              scheduleStackSyncAfterCurrentTransitionIfNeeded(animated: animated) == false else {
             return
         }
 

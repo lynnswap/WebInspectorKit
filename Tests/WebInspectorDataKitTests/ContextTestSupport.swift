@@ -1223,6 +1223,9 @@ func waitUntil(
     if condition() {
         return
     }
+    // Cold symbol lookup can block the main actor past a concurrent
+    // transport test's reply deadline.
+    try await PortableObservationTracking.prepare()
     let revision = ContextChangeRevision()
     let contextTasks = contexts.map { context in
         let changes = context.stateChangeStreamForTesting()

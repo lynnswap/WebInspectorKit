@@ -1355,7 +1355,7 @@ struct BrowserSessionRestoreTests {
         let values = await delivery.values(condition)
         defer { values.cancel() }
         return await withTaskCancellationHandler {
-            await values.waitUntilValue(true, timeout: .seconds(1))
+            await values.waitUntilValue(true)
         } onCancel: {
             values.cancel()
         }
@@ -1371,7 +1371,7 @@ struct BrowserSessionRestoreTests {
         let values = await delivery.values(condition)
         defer { values.cancel() }
         return await withTaskCancellationHandler {
-            await values.waitUntilValue(true, timeout: .seconds(1))
+            await values.waitUntilValue(true)
         } onCancel: {
             values.cancel()
         }
@@ -1536,7 +1536,7 @@ struct BrowserSessionRestoreTests {
 
         func wait(for webView: WKWebView) async throws {
             let webViewID = ObjectIdentifier(webView)
-            try await requireTestEvent(timeout: .seconds(5)) { self.seenWebViewIDs.contains(webViewID) }
+            try await requireTestEvent { self.seenWebViewIDs.contains(webViewID) }
         }
     }
 
@@ -1598,7 +1598,6 @@ struct BrowserSessionRestoreTests {
 
 @MainActor
 private func requireTestEvent(
-    timeout: Duration = .seconds(1),
     _ condition: @escaping @MainActor @Sendable () -> Bool
 ) async throws {
     try Task.checkCancellation()
@@ -1609,7 +1608,7 @@ private func requireTestEvent(
     let values = await observation.values(condition)
     defer { values.cancel() }
     try await withTaskCancellationHandler {
-        let didObserveEvent = await values.waitUntilValue(true, timeout: timeout)
+        let didObserveEvent = await values.waitUntilValue(true)
         try Task.checkCancellation()
         if !didObserveEvent, let error = observation.error {
             throw error

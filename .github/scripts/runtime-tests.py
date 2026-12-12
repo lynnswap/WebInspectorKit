@@ -95,15 +95,21 @@ def select_device(runtime, reuse_simulators):
     return create_device(runtime), True
 
 
+def device_state(udid, runtime):
+    devices = json.loads(simctl("list", "devices", "available", "--json"))["devices"]
+    return next((device["state"] for device in devices.get(runtime, []) if device["udid"] == udid), None)
+
+
 def cleanup_device(udid, runtime, created, log_path):
     if created:
         run_logged(["xcrun", "simctl", "delete", udid], log_path, timeout=30)
-    else:
-        # The watchdog may already have shut down a stalled test device.
-        devices = json.loads(simctl("list", "devices", "available", "--json"))["devices"]
-        if any(device["udid"] == udid and device["state"] != "Shutdown"
-               for device in devices.get(runtime, [])):
+    elif device_state(udid, runtime) not in (None, "Shutdown"):
+        try:
             run_logged(["xcrun", "simctl", "shutdown", udid], log_path, timeout=30)
+        except subprocess.CalledProcessError:
+            # CoreSimulator can finish shutting down between the state check and the command.
+            if device_state(udid, runtime) != "Shutdown":
+                raise
 
 
 def cleanup_simulators(build_root):

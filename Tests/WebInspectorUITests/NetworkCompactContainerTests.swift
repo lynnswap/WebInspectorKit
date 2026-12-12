@@ -45,6 +45,37 @@ struct NetworkCompactContainerTests: NetworkDetailTestSupport {
     }
 
     @Test
+    func pendingCompactSelectionLeavesDetailInRegularSplit() async throws {
+        let context = makeContext()
+        let request = try #require(await applyRequest(to: context, requestID: "1", url: "https://example.com/app.js"))
+        let model = NetworkPanelModel(context: context)
+        let list = NetworkListViewController(model: model)
+        let detail = NetworkDetailViewController(model: model)
+        let compact = NetworkCompactNavigationController(
+            model: model,
+            listViewController: list,
+            detailViewController: detail
+        )
+        compact.beginAppearanceTransition(true, animated: false)
+        compact.endAppearanceTransition()
+        let observation = try #require(compact.selectionObservationDeliveryForTesting)
+        let stopped = await observation.values { compact.selectionObservationDeliveryForTesting == nil }
+
+        model.selectRequest(request)
+        compact.beginAppearanceTransition(false, animated: false)
+        compact.endAppearanceTransition()
+        let split = NetworkSplitViewController(
+            model: model,
+            listViewController: list,
+            detailViewController: detail
+        )
+        let secondary = try #require(split.viewController(for: .secondary) as? UINavigationController)
+        #expect(await stopped.waitUntilValue(true))
+        #expect(secondary.viewControllers.first === detail)
+        #expect(detail.parent === secondary)
+    }
+
+    @Test
     func compactContainerPushesAndPopsDetailFromSelection() async throws {
         let context = makeContext()
         let request = try #require(await applyRequest(to: context, requestID: "1", url: "https://example.com/app.js"))

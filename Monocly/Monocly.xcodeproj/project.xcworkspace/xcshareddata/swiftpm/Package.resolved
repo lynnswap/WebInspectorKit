@@ -1,13 +1,13 @@
 {
-  "originHash" : "5924407ced5dc9a530126256d8d8c90c801946105f20d898e1e5befa33a8b8cd",
+  "originHash" : "37421c003cd597bdfccdc219ad2fa52718487902b8910f3121198b5ee2709309",
   "pins" : [
     {
       "identity" : "abibridge",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/lynnswap/ABIBridge.git",
       "state" : {
-        "revision" : "b2a33b10970ba5f5585faceb24b285f37763a067",
-        "version" : "0.20.4"
+        "revision" : "3095a007a34804a269a4265b738a43ca0bb67642",
+        "version" : "0.21.0"
       }
     },
     {
@@ -15,8 +15,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/p-x9/MachOKit.git",
       "state" : {
-        "revision" : "f0c6565435659aeb23369810874578d5344d13b7",
-        "version" : "0.55.0"
+        "revision" : "36ac4c9687abf01cab350b2ac0de3bd95c5f85da",
+        "version" : "0.57.0"
       }
     },
     {
@@ -33,8 +33,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/lynnswap/ObservationBridge.git",
       "state" : {
-        "revision" : "1756608e005be5329af18e903cc8e08a1831f29a",
-        "version" : "0.15.17"
+        "revision" : "42d541c831ebd6e663d50db07ddf3fbdfd9fb160",
+        "version" : "0.17.0"
       }
     },
     {
@@ -42,8 +42,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/lynnswap/ScrollableTabBar.git",
       "state" : {
-        "revision" : "e6dac260b50fa327329ad4b3a0b4db869022df75",
-        "version" : "0.3.0"
+        "revision" : "a829eeab10ebd130279a61ce6226dc47fb52614a",
+        "version" : "0.4.0"
       }
     },
     {
@@ -78,8 +78,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/p-x9/swift-fileio.git",
       "state" : {
-        "revision" : "13a83389fb4844f279b43012c4b8d7a3f95773bf",
-        "version" : "0.15.1"
+        "revision" : "02198978c92aad9339ae2258e5d419fe366c157b",
+        "version" : "0.16.1"
       }
     },
     {
@@ -213,8 +213,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/lynnswap/UIHostingMenu.git",
       "state" : {
-        "revision" : "d17d79dab4568be14096aabd177aa5329ccfd66a",
-        "version" : "0.5.15"
+        "revision" : "d22823fae64ccf50649fc5147bb808b6b1bcd60a",
+        "version" : "0.6.0"
       }
     },
     {
@@ -231,8 +231,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/lynnswap/WKViewportCoordinator.git",
       "state" : {
-        "revision" : "ef39a20438f9972a424d47751952ba78649b4373",
-        "version" : "0.11.9"
+        "revision" : "ca6161a93ddd754c690b9b938f7c49699d6ede92",
+        "version" : "0.12.0"
       }
     },
     {

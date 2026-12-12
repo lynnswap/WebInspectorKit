@@ -124,11 +124,7 @@ struct NetworkDetailRequestPickerTests: NetworkDetailTestSupport {
         #expect(emptyQueryObservation.isActive == false)
         #expect(picker.itemIDsForTesting == [.entry(entryID)])
         let searchObservation = try #require(picker.modelObservationDeliveryForTesting)
-        let includesFirstRequest = await searchObservation.values {
-            picker.itemIDsForTesting.contains(.request(firstRequest.id))
-        }
         defer {
-            includesFirstRequest.cancel()
             picker.suspendRenderingForTesting()
         }
 
@@ -141,7 +137,9 @@ struct NetworkDetailRequestPickerTests: NetworkDetailTestSupport {
             timestamp: 10
         )
 
-        #expect(await includesFirstRequest.waitUntilValue(true))
+        #expect(await waitForObservedCondition(deliveries: { [searchObservation] }) {
+            picker.itemIDsForTesting.contains(.request(firstRequest.id))
+        })
         #expect(picker.itemIDsForTesting == [
             .entry(entryID),
             .request(firstRequest.id),
@@ -158,7 +156,9 @@ struct NetworkDetailRequestPickerTests: NetworkDetailTestSupport {
             timestamp: 11
         )
 
-        #expect(await includesFirstRequest.waitUntilValue(false))
+        #expect(await waitForObservedCondition(deliveries: { [searchObservation] }) {
+            picker.itemIDsForTesting.contains(.request(firstRequest.id)) == false
+        })
         #expect(picker.itemIDsForTesting == [.entry(entryID)])
         #expect(picker.itemIDsForTesting.contains(.request(secondRequest.id)) == false)
         #expect(model.entry(for: entryID) === entry)
