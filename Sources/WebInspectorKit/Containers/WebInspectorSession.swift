@@ -96,14 +96,14 @@ final class WebInspectorSession {
     #endif
 
     /// Creates a session that keeps its own inspector.
-    convenience init(tabs: [WebInspectorTab] = [.dom, .network]) {
+    convenience init(tabs: [WebInspectorTab] = [.dom, .network, .console]) {
         self.init(inspector: WebInspector(), retainsInspector: true, tabs: tabs)
     }
 
     /// Creates a session that keeps its own inspector for `context`.
     convenience init(
         context: WebInspectorContext,
-        tabs: [WebInspectorTab] = [.dom, .network],
+        tabs: [WebInspectorTab] = [.dom, .network, .console],
         makePageUserInterfaceStyleObserver: @escaping @MainActor (
             WKWebView,
             @escaping @MainActor (UIUserInterfaceStyle) -> Void
@@ -122,7 +122,7 @@ final class WebInspectorSession {
     private init(
         inspector: WebInspector,
         retainsInspector: Bool,
-        tabs: [WebInspectorTab] = [.dom, .network],
+        tabs: [WebInspectorTab] = [.dom, .network, .console],
         makePageUserInterfaceStyleObserver: @escaping @MainActor (
             WKWebView,
             @escaping @MainActor (UIUserInterfaceStyle) -> Void
@@ -382,7 +382,7 @@ final class InterfaceModel {
     private(set) var contextBoundContentRevision = 0
     @ObservationIgnored private let projection = WebInspectorTab.DisplayProjection()
 
-    init(tabs: [WebInspectorTab] = [.dom, .network]) {
+    init(tabs: [WebInspectorTab] = [.dom, .network, .console]) {
         let uniqueTabs = Self.uniqueTabs(tabs)
         self.tabs = uniqueTabs
         selectedItemID = uniqueTabs.first.map { Self.displayItem(for: $0).id }

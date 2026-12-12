@@ -1,0 +1,4 @@
+"inspector.tab.console" = "콘솔";
+"console.filter" = "메시지 필터링";
+"console.empty" = "아직 메시지 없음";
+"console.empty.filter" = "일치하는 메시지 없음";

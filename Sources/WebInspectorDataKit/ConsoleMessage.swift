@@ -35,6 +35,10 @@ public final class ConsoleMessage: WebInspectorModel {
     /// The message text.
     public private(set) var text: String
 
+    // Runtime handles are shared across events. Preserve what WebKit supplied for this message
+    // even if another event updates the same handle before the console is opened.
+    package let textWithArguments: String
+
     /// The source URL associated with the message.
     public private(set) var url: String?
 
@@ -72,6 +76,15 @@ public final class ConsoleMessage: WebInspectorModel {
         level = message.level
         kind = message.type
         text = message.text
+        let arguments = message.parameters.map(\.consoleText)
+        if arguments.isEmpty {
+            textWithArguments = message.text
+        } else if message.type?.rawValue == "timing" {
+            // Timers carry the elapsed time separately from the arguments passed to timeLog.
+            textWithArguments = ([message.text] + arguments).joined(separator: " ")
+        } else {
+            textWithArguments = arguments.joined(separator: " ")
+        }
         url = message.url
         line = message.line
         column = message.column
@@ -86,5 +99,41 @@ public final class ConsoleMessage: WebInspectorModel {
     func updateRepeatCount(_ count: Int, timestamp: Double?) {
         repeatCount = count
         self.timestamp = timestamp
+    }
+}
+
+private extension Runtime.RemoteObject {
+    var consoleText: String {
+        if case let .string(text) = value { return text }
+        if let description { return description }
+        if let value { return value.consoleText }
+        if let previewText = preview?.description { return previewText }
+        if let className { return className }
+        switch kind {
+        case .other(let name): return name
+        default: return String(describing: kind)
+        }
+    }
+}
+
+private extension Runtime.JSONValue {
+    static func numberText(_ number: Double) -> String {
+        let value = String(number)
+        return value.hasSuffix(".0") ? String(value.dropLast(2)) : value
+    }
+
+    var consoleText: String {
+        switch self {
+        case .string(let string): String(reflecting: string)
+        case .number(let number):
+            Self.numberText(number)
+        case .bool(let flag): String(flag)
+        case .null: "null"
+        case .array(let items): "[" + items.map(\.consoleText).joined(separator: ", ") + "]"
+        case .object(let fields):
+            "{" + fields.sorted { $0.key < $1.key }.map {
+                "\(String(reflecting: $0.key)): \($0.value.consoleText)"
+            }.joined(separator: ", ") + "}"
+        }
     }
 }

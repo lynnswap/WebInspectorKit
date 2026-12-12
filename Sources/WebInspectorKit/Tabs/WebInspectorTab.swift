@@ -5,22 +5,22 @@ import WebInspectorUIBase
 
 /// A tab shown by the built-in WebInspectorKit UI.
 ///
-/// Use the built-in ``dom`` and ``network`` tabs, or create a custom tab backed
+/// Use the built-in ``dom``, ``network``, and ``console`` tabs, or create a custom tab backed
 /// by a UIKit view controller factory.
 ///
 /// Example:
 ///
 /// ```swift
-/// let consoleTab = WebInspectorTab(
-///     id: "app_console",
-///     title: "Console",
+/// let customTab = WebInspectorTab(
+///     id: "app_log",
+///     title: "App Log",
 ///     systemImage: "terminal"
 /// ) { inspector in
-///     ConsoleViewController(inspector: inspector)
+///     AppLogViewController(inspector: inspector)
 /// }
 ///
 /// let inspector = WebInspectorViewController(
-///     tabs: [.dom, .network, consoleTab]
+///     tabs: [.dom, .network, .console, customTab]
 /// )
 /// ```
 @MainActor
@@ -41,6 +41,7 @@ public struct WebInspectorTab: Equatable, Hashable, Identifiable {
     enum BuiltIn: Hashable {
         case dom
         case network
+        case console
     }
 
     @MainActor
@@ -138,6 +139,18 @@ public struct WebInspectorTab: Equatable, Hashable, Identifiable {
         ),
         image: UIImage(systemName: "waveform.path.ecg.rectangle"),
         builtIn: .network
+    )
+
+    /// Built-in JavaScript console for the inspected page.
+    public static let console = WebInspectorTab(
+        id: "webinspector_console",
+        title: String(
+            localized: "inspector.tab.console",
+            table: "Console",
+            bundle: WebInspectorUILocalization.bundle
+        ),
+        image: UIImage(systemName: "terminal"),
+        builtIn: .console
     )
 }
 #endif

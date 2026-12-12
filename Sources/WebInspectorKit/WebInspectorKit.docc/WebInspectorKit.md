@@ -5,8 +5,8 @@ UIKit Web Inspector components for presenting and extending the built-in inspect
 ## Overview
 
 Import `WebInspectorKit` to present the built-in UIKit inspector or add custom
-UIKit tabs. The module declares the public UI entry points and provides the DOM
-and Network panels, including request and response body previews.
+UIKit tabs. The module declares the public UI entry points and provides the DOM,
+Network, and Console panels, including request and response body previews.
 
 Create a ``WebInspectorViewController``, attach its inspector to a `WKWebView`,
 and present it from your app UI:
@@ -33,20 +33,20 @@ inspect another web view. The view controller detaches its inspector when it is
 dismissed unless ``WebInspectorViewController/automaticallyDetachesOnDismiss``
 is `false`.
 
-The default inspector includes DOM and Network tabs. Add a custom tab when your
+The default inspector includes DOM, Network, and Console tabs. Add a custom tab when your
 app needs a UIKit panel that reads the same inspector:
 
 ```swift
-let consoleTab = WebInspectorTab(
-    id: "app_console",
-    title: "Console",
+let customTab = WebInspectorTab(
+    id: "app_log",
+    title: "App Log",
     systemImage: "terminal"
 ) { inspector in
-    ConsoleViewController(messages: inspector.console)
+    AppLogViewController(inspector: inspector)
 }
 
 let controller = WebInspectorViewController(
-    tabs: [.dom, .network, consoleTab]
+    tabs: [.dom, .network, .console, customTab]
 )
 ```
 
